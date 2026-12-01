@@ -156,6 +156,8 @@ select.full{width:100%;margin-top:8px}
       <input type="text" id="ttl" placeholder="きょくの なまえ（なくても OK）" aria-label="きょくの なまえ">
       <div class="row" style="margin-top:10px"><button class="btn main" id="read" disabled>がくふを よむ</button><button class="btn" id="clrTray">ページを ぜんぶ けす</button></div>
       <p class="msg" id="status" aria-live="polite"></p>
+      <label class="drop" style="margin-top:12px"><span>♪ MIDIファイルを よみこむ（読み間違いなし）</span><input type="file" id="midi" accept=".mid,.midi,audio/midi,audio/x-midi"></label>
+      <p class="hint" style="margin:4px 0 0">楽譜サイトで かった MIDIファイル（.mid）を えらぶと、みぎて・ひだりてに わけて とりこみます。</p>
     </div>
     <div>
       <h2>じぶんで 入力・なおす</h2>
@@ -541,6 +543,66 @@ const toTok=arr=>(arr||[]).map(n=>{const p=String(n.p||'R').replace(/\s/g,'');co
 function total(s){let t=0;for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){const r=/\/([\d.]+)$/.exec(tk);t+=r?+r[1]:1}return t}
 
 
+/* ---- MIDIファイルを よみこむ（読み間違いが ない） ---- */
+function parseMidi(buf){
+  const d=new DataView(buf);let p=0;
+  const str=n=>{let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(d.getUint8(p+i));p+=n;return s};
+  const u32=()=>{const v=d.getUint32(p);p+=4;return v},u16=()=>{const v=d.getUint16(p);p+=2;return v};
+  const vlq=()=>{let v=0,b;do{b=d.getUint8(p++);v=(v<<7)|(b&127)}while(b&128);return v};
+  if(str(4)!=='MThd')throw new Error('MIDIファイルでは ありません');
+  const hl=u32();u16();const nt=u16(),div=u16();p+=hl-6;
+  if(div&0x8000)throw new Error('この MIDIの 形式には 対応していません');
+  const tracks=[];
+  for(let t=0;t<nt&&p<buf.byteLength;t++){
+    const id=str(4),len=u32(),end=p+len;if(id!=='MTrk'){p=end;continue}
+    let tick=0,run=0,name='';const on={},notes=[];
+    while(p<end){
+      tick+=vlq();let st=d.getUint8(p);
+      if(st&128)p++;else st=run;
+      if(st===0xFF){const ty=d.getUint8(p++);const l=vlq();if(ty===3){const s0=p;name=str(l);p=s0+l}else p+=l;continue}
+      if(st===0xF0||st===0xF7){p+=vlq();continue}
+      run=st;const ty=st>>4,ch=st&15;
+      if(ty===0xC||ty===0xD){p+=1;continue}
+      const a=d.getUint8(p++),b=d.getUint8(p++);
+      if(ch===9)continue;/* ドラムは つかわない */
+      const k=ch*128+a;
+      if(ty===9&&b>0){(on[k]=on[k]||[]).push(tick)}
+      else if(ty===8||(ty===9&&b===0)){const s=on[k]&&on[k].shift();if(s!=null)notes.push({s:s/div,e:tick/div,m:a})}
+    }
+    p=end;if(notes.length)tracks.push({name,notes});
+  }
+  return tracks;
+}
+function notesToTok(notes){
+  const q=x=>Math.round(x*12)/12;
+  const by=new Map();for(const n of notes){const s=q(n.s);let e=q(n.e);if(e<=s)e=s+1/12;const g=by.get(s)||{ms:new Set(),e:0};g.ms.add(n.m);g.e=Math.max(g.e,e);by.set(s,g)}
+  const ts=[...by.keys()].sort((a,b)=>a-b);const out=[];let cur=0;
+  const fmt=b=>{b=Math.round(b*1000)/1000;return Math.abs(b-1)<1e-6?'':'/'+b};
+  ts.forEach((t,i)=>{
+    if(t>cur+1e-6)out.push('R'+fmt(t-cur));
+    const g=by.get(t),nx=i+1<ts.length?ts[i+1]:g.e;const end=Math.min(g.e,nx);
+    out.push([...g.ms].sort((a,b)=>a-b).map(m=>mName(m)).join('+')+fmt(end-t));cur=end});
+  return out.join(' ');
+}
+function midiToSong(tracks){
+  const all=tracks.flatMap(t=>t.notes);if(!all.length)throw new Error('音が 見つかりませんでした');
+  const avg=t=>t.notes.reduce((a,n)=>a+n.m,0)/t.notes.length;
+  let R=[],L=[],how;
+  if(tracks.length>=2){const s=[...tracks].sort((a,b)=>avg(b)-avg(a));R=s[0].notes;L=s.slice(1).flatMap(t=>t.notes);how=`みぎて＝「${s[0].name||'1ばんめの パート'}」、ひだりて＝のこりの パート`}
+  else{for(const n of all)(n.m>=60?R:L).push(n);how='1つの パートだったので、まんなかの ド より 上を みぎて、下を ひだりてに しました'}
+  return{r:notesToTok(R),l:notesToTok(L),how};
+}
+$('#midi').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;const st=$('#status');
+  try{
+    const tr=parseMidi(await f.arrayBuffer());const sg=midiToSong(tr);
+    const s={t:($('#ttl').value.trim()||f.name.replace(/\.(mid|midi)$/i,'')).slice(0,40),r:sg.r,l:sg.l};
+    if(!buildSteps(s.r,s.l).steps.length)throw new Error('音が 見つかりませんでした');
+    st.textContent='ほぞんしています…';const ok=await saveSong(s);mine.push(s);store.set('rp-my',mine);fillSongs('m'+(mine.length-1));load(s);
+    st.textContent=`「${s.t}」を MIDIから よみこみました。${ok?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}\n${sg.how}`;
+    scrollTo({top:0,behavior:'smooth'});
+  }catch(err){st.textContent='MIDIを よめませんでした：'+(err.message||err)}
+};
 /* くりかえし（|: :| と 1かっこ・2かっこ）を ひらいて、小節を 1れつに する */
 function expandRepeats(ms){const out=[],used=new Set();let start=0,pass=1,guard=0;
   for(let i=0;i<ms.length&&guard++<4000;i++){const m=ms[i]||{},e=+m.e||0;
