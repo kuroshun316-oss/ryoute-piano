@@ -87,7 +87,9 @@ select.full{width:100%;margin-top:8px}
 .score .cur,.score .cur *{fill:#ff4f79;stroke:#ff4f79}
 .scnum{position:absolute;right:10px;top:2px;font-size:12px;color:#5b4a6e}
 @media (orientation:landscape) and (max-height:560px){
-  .score{display:none}
+  .score{margin-top:4px;padding:0 4px;border-radius:10px}
+  .score svg{height:20vh;height:20dvh;width:auto;margin:0 auto}
+  .scnum{font-size:11px;top:0}
   .band:first-of-type{padding:4px max(env(safe-area-inset-left),10px) 4px max(env(safe-area-inset-right),10px)}
   h1{display:none}
   .top{flex-wrap:nowrap}
@@ -105,6 +107,9 @@ select.full{width:100%;margin-top:8px}
   .kb{height:32vh;height:32dvh}
   .wk{font-size:12px}
   .legend{display:none}
+  /* がくふを だして いる ときは、おちてくる 音と けんばんを すこし ちいさく */
+  .score:not([hidden])+.roll #fall{height:calc(100vh - 36px - 42px - 28vh - 26px - 20vh);height:calc(100dvh - 36px - 42px - 28dvh - 26px - 20dvh);min-height:70px}
+  .score:not([hidden])+.roll .kb{height:28vh;height:28dvh}
 }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
@@ -517,7 +522,7 @@ async function scoreShow(t){
   const end=Math.max(...steps.map(s=>s.t+s.b));
   if(!sc.bars){sc.bars=barList(song&&song.r,end);sc.key=guessKey([...evR,...evL]);sc.win=-1}
   const bars=sc.bars;let bi=0;while(bi<bars.length-2&&bars[bi+1]<=t+1e-6)bi++;
-  const per=box.clientWidth>700?3:2,w0=bi-(bi%per);
+  const land=innerWidth>innerHeight&&innerHeight<=560,per=land?4:box.clientWidth>700?3:2,w0=bi-(bi%per);
   if(w0!==sc.win){sc.win=w0;const w1=Math.min(bars.length-1,w0+per);const map={};
     const head=`X:1\nL:1/48\nM:none\nK:${sc.key[0]}\n%%staves {R L}\nV:R clef=treble\nV:L clef=bass\n`;
     let abc=head+'[V:R] ';const mR={};const rv=voiceAbc(evR,bars,w0,w1,sc.key,mR);for(const k in mR)map[k]=(map[k]||[]).concat(mR[k].map(x=>'R'+x));
