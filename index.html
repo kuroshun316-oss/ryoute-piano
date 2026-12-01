@@ -492,11 +492,16 @@ $('#skip').onclick=()=>{win=null;if(demo)stopDemo();next()};
 $('#back').onclick=()=>{win=null;if(demo)stopDemo();jump(idx-1);sayStep(view()[idx])};
 $('#reset').onclick=()=>{win=null;if(demo)stopDemo();jump(0);sayStep(view()[idx])};
 $('#sync').onclick=()=>syncSongs();
+let delArm=0;
 $('#delSong').onclick=async()=>{
-  const v=$('#song').value;if(v[0]!=='m'){$('#err').textContent='さいしょから ある きょくは けせません';return}
-  const s=mine[+v.slice(1)];if(!s||!confirm(`「${s.t}」を けしますか？ ほかの スマホからも きえます。`))return;
-  if(gasOk()&&s.id&&!String(s.id).startsWith('local-')){try{await gas({action:'delete',id:s.id})}catch(e){}}
-  mine.splice(+v.slice(1),1);store.set('rp-my',mine);fillSongs('s0');pick('s0');
+  const btn=$('#delSong'),v=$('#song').value,say2=t=>{btn.textContent=t;$('#err').textContent=t;setTimeout(()=>{btn.textContent='いまの きょくを けす'},3500)};
+  if(v[0]!=='m'){say2('さいしょから ある きょくは けせません');return}
+  const s=mine[+v.slice(1)];if(!s)return;
+  if(Date.now()-delArm>5000){delArm=Date.now();btn.textContent=`「${s.t}」を けす？ もういちど おしてね`;return}
+  delArm=0;btn.textContent='けしています…';
+  if(gasOk()&&s.id&&!String(s.id).startsWith('local-')){let ok=false;try{const j=await gas({action:'delete',id:s.id});ok=!!(j&&j.ok)}catch(e){}
+    if(!ok){say2('けせませんでした。ネットを たしかめて もういちど');return}}
+  mine.splice(+v.slice(1),1);store.set('rp-my',mine);fillSongs('s0');pick('s0');say2(`「${s.t}」を けしました`);
 };
 
 /* ---- 写真 → GAS ---- */
