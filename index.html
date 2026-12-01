@@ -82,7 +82,12 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;d
 select.full{width:100%;margin-top:8px}
 @media(max-width:700px){.cols{grid-template-columns:1fr}.judge{font-size:22px;min-width:56px}.qb span{display:none}}
 /* スマホを よこに した とき：けんばんと おちてくる 音を 画面いっぱいに */
+.score{position:relative;margin-top:8px;background:#fffdf7;color:#231a33;border-radius:14px;padding:2px 4px;overflow:hidden}
+.score svg{display:block;max-width:100%}
+.score .cur,.score .cur *{fill:#ff4f79;stroke:#ff4f79}
+.scnum{position:absolute;right:10px;top:2px;font-size:12px;color:#5b4a6e}
 @media (orientation:landscape) and (max-height:560px){
+  .score{display:none}
   .band:first-of-type{padding:4px max(env(safe-area-inset-left),10px) 4px max(env(safe-area-inset-right),10px)}
   h1{display:none}
   .top{flex-wrap:nowrap}
@@ -120,6 +125,7 @@ select.full{width:100%;margin-top:8px}
     <span class="meter" title="黄色い線より 大きい音だけ きく"><i id="lv"></i><b id="thMark"></b></span>
     <span class="qbar"><button class="qb" data-p="back" aria-label="もどる">◀<span> もどる</span></button><button class="qb hot" data-p="demo" id="qDemo">♪<span> お手本</span></button><button class="qb" data-p="skip" aria-label="とばす">▶<span> とばす</span></button></span>
   </div>
+  <div class="score" id="score" hidden></div>
   <div class="roll" id="roll"><div class="rollin" id="rollin"><canvas id="fall"></canvas><div class="kb" id="kb"></div></div></div>
   <div class="legend"><span><i style="background:var(--R)"></i>みぎて</span>　<span><i style="background:var(--L)"></i>ひだりて</span>　まるい数字＝ゆび（1おやゆび 2ひとさしゆび 3なかゆび 4くすりゆび 5こゆび）</div>
   <div class="ctrls">
@@ -176,6 +182,7 @@ select.full{width:100%;margin-top:8px}
     <input type="range" id="sens" min="1" max="10" value="4" style="width:220px" aria-label="マイクの かんど">
     <label class="tg"><input type="checkbox" id="showF" checked>ゆびばんごうを ひょうじ</label>
     <label class="tg"><input type="checkbox" id="showN" checked>おちてくる 音に ドレミを かく</label>
+    <label class="tg"><input type="checkbox" id="showScore" checked>うえに がくふを ひょうじ（いま ひく 音が ピンクに なる）</label>
     <div class="row" style="margin-top:8px"><button class="btn" id="calib">まわりの音を はかりなおす</button><button class="btn" id="delSong">いまの きょくを けす</button><button class="btn" id="sync">ほぞんした きょくを よみなおす</button></div>
     <p class="hint">べつべつに ほぞんされた きょくを つなげる（いま えらんでいる きょくの うしろに たす）</p>
     <div class="row"><select id="mergeWith" aria-label="うしろに つなげる きょく"></select><button class="btn" id="merge">つなげる</button></div>
@@ -218,6 +225,7 @@ function leftFromChords(s){
 function parseHand(s,bad){
   const ev=[];let t=0;
   for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){
+    if(tk[0]==='#')continue;/* #b:… は しょうせつの くぎりの メモ */
     const r=/^(?:\[[^\]]+\])?([A-Gb#R0-9+-]+)(?:@([1-5+]+))?(?:\/([\d.]+))?$/.exec(tk);
     if(!r){bad.push(tk);continue}
     const b=r[3]?parseFloat(r[3]):1;if(!(b>0)){bad.push(tk);continue}
@@ -281,7 +289,7 @@ function layout(){
 }
 const cv=$('#fall'),cx=cv.getContext('2d');
 function sizeCanvas(){const dpr=Math.min(2,window.devicePixelRatio||1),h=cv.clientHeight||300;cv.style.width=totalW+'px';cv.width=Math.round(totalW*dpr);cv.height=Math.round(h*dpr);cx.setTransform(dpr,0,0,dpr,0,0)}
-addEventListener('resize',()=>{clearTimeout(layout.t);layout.t=setTimeout(()=>{layout();render()},200)});
+addEventListener('resize',()=>{clearTimeout(layout.t);layout.t=setTimeout(()=>{sc.win=-1;layout();render()},200)});
 
 /* ---- おちてくる 音を かく ---- */
 let pos=0,anim=null,demo=null;
@@ -289,7 +297,7 @@ function rr(x,y,w,h,r){cx.beginPath();cx.roundRect?cx.roundRect(x,y,w,h,r):cx.re
 function draw(){
   requestAnimationFrame(draw);
   const now=performance.now()/1000;
-  if(demo){pos=demo.t0+(audioNow()-demo.start)/demo.spb}
+  if(demo){pos=demo.t0+(audioNow()-demo.start)/demo.spb;scoreFollow(pos)}
   else if(anim){const k=Math.min(1,(now-anim.s)/anim.d);pos=anim.from+(anim.to-anim.from)*k;if(k>=1)anim=null}
   const H=cv.clientHeight,W=totalW;if(!W)return;
   cx.clearRect(0,0,W,H);
@@ -330,6 +338,7 @@ function render(){
   /* 見えない ところに あれば スクロール */
   const ms=expected(s);if(ms.length){const r=$('#roll'),x0=Math.min(...ms.map(m=>kx[m])),x1=Math.max(...ms.map(m=>kx[m]+kw[m]));if(x0<r.scrollLeft+20||x1>r.scrollLeft+r.clientWidth-20)r.scrollTo({left:(x0+x1)/2-r.clientWidth/2,behavior:'smooth'})}
   if(!flashT)setStatus();
+  scoreShow(s.t);
 }
 function setStatus(){const v=view();$('#jBig').className='judge';$('#jBig').textContent=v.length?`${idx+1}/${v.length}`:'♪';$('#jTxt').textContent=demo?'お手本を ひいています':listening?(calibrating?'まわりの音を はかっています…':'ひかる けんばんを ひいてね'):'マイクを オンにして ほんものの ピアノを ひこう'}
 let flashT=0;
@@ -450,6 +459,79 @@ function loop(){
     win=null}
 }
 
+/* ---- うえに ほんものの がくふを だして、いま どこかを しめす（abcjs） ---- */
+let sc={key:null,bars:null,win:-1,map:null,tune:null,loading:false,lastT:null};
+function scoreReset(){sc.key=null;sc.bars=null;sc.win=-1;sc.map=null;sc.tune=null;sc.lastT=null;const d=$('#score');if(d)d.innerHTML=''}
+/* しょうせつの くぎり：r の なかの #b:4x12,1.333 などを つかう（なければ 4はくごと） */
+function barList(rs,end){
+  const marks=[];let t=0;
+  for(const tk of (rs||'').trim().split(/\s+/).filter(Boolean)){
+    if(tk.startsWith('#b:')){let x=t;for(const part of tk.slice(3).split(',')){const[len,cnt]=part.split('x');for(let k=0;k<(+cnt||1);k++){x+=+len||4;marks.push(x)}}continue}
+    if(tk[0]==='#')continue;const r=/\/([\d.]+)$/.exec(tk);t+=r?+r[1]:1}
+  marks.sort((a,b)=>a-b);const out=[0];let last=0;
+  for(const m of marks){if(m<=last+1e-3)continue;while(m-last>4+1e-3){last+=4;out.push(last)}out.push(m);last=m}
+  while(end-last>1e-3){last+=4;out.push(last)}
+  return out;
+}
+/* ちょうを きめる（いちばん あう ♯・♭の かず） */
+const KEYS=[['C',0,0],['G',7,1],['D',2,2],['A',9,3],['E',4,4],['F',5,-1],['Bb',10,-2],['Eb',3,-3],['Ab',8,-4],['Db',1,-5]];
+const MAJ=[0,2,4,5,7,9,11];
+function guessKey(ev){const cnt=new Array(12).fill(0);for(const e of ev)for(const m of e.ms)cnt[m%12]+=e.b;
+  let best=KEYS[0],bs=-1;for(const k of KEYS){const s=MAJ.reduce((a,d)=>a+cnt[(k[1]+d)%12],0)-Math.abs(k[2])*.01;if(s>bs){bs=s;best=k}}return best}
+const SH='FCGDAEB',FL='BEADGCF';
+function keyAcc(k){const a={};for(const L of 'ABCDEFG')a[L]=0;if(k[2]>0)for(let i=0;i<k[2];i++)a[SH[i]]=1;if(k[2]<0)for(let i=0;i<-k[2];i++)a[FL[i]]=-1;return a}
+function spell(m,k){const pc=m%12,oct=Math.floor(m/12)-1,ka=keyAcc(k);
+  for(const L of 'CDEFGAB'){const base=[0,2,4,5,7,9,11]['CDEFGAB'.indexOf(L)];if((base+ka[L]+12)%12===pc&&ka[L]!==0)return{L,a:ka[L],o:oct+(base+ka[L]<0?-1:base+ka[L]>11?1:0)}}
+  const nat={0:'C',2:'D',4:'E',5:'F',7:'G',9:'A',11:'B'};if(nat[pc])return{L:nat[pc],a:0,o:oct};
+  const flat=k[2]<0||(k[2]===0&&(pc===3||pc===10));
+  if(flat){const L={1:'D',3:'E',6:'G',8:'A',10:'B'}[pc];return{L,a:-1,o:oct}}
+  const L={1:'C',3:'D',6:'F',8:'G',10:'A'}[pc];return{L,a:1,o:oct}}
+function abcPitch(n,acc){const key=n.L+n.o;let pre='';const cur=key in acc.m?acc.m[key]:acc.k[n.L];if(cur!==n.a){pre=n.a===1?'^':n.a===-1?'_':'=';acc.m[key]=n.a}
+  let s=n.o>=5?n.L.toLowerCase()+"'".repeat(n.o-5):n.L+','.repeat(Math.max(0,4-n.o));return pre+s}
+/* ながさ（1はく＝12）を abc の ながさに わける */
+function splitLen(n){const ok=[48,36,24,18,12,9,6,3],out=[];n=Math.round(n/3)*3;while(n>=3){const p=ok.find(x=>x<=n);out.push(p);n-=p}return out}
+function voiceAbc(ev,bars,w0,w1,k,map){
+  let s='',acc=null;
+  const one=(g,len,more)=>{if(g.r)return'z'+len+' ';const pos=s.length;const ns=g.e.ms.map(m=>abcPitch(spell(m,k),acc));
+    if(g.head&&map){const key=Math.round(g.e.t*1000);(map[key]=map[key]||[]).push(pos)}
+    return(ns.length>1?'['+ns.join('')+']':ns[0])+len+((more||g.tie)?'-':'')+' '};
+  for(let bi=w0;bi<w1;bi++){const a=bars[bi],b=bars[bi+1];acc={k:keyAcc(k),m:{}};
+    const segs=[];let t=a;
+    for(const e of ev){const e1=e.t+e.b;if(e1<=a+1e-6||e.t>=b-1e-6)continue;const st=Math.max(e.t,a),en=Math.min(e1,b);
+      if(st>t+1e-3)segs.push({r:1,len:st-t});segs.push({e,len:en-st,head:e.t>=a-1e-6,tie:e1>b+1e-6});t=en}
+    if(b>t+1e-3)segs.push({r:1,len:b-t});
+    /* さんれんぷ（1はくを 3つに わける）は (3:2:n で かく */
+    let i=0;
+    while(i<segs.length){const u=Math.round(segs[i].len*12);
+      if(u%3!==0&&u>0){let j=i,sum=0;while(j<segs.length){const v=Math.round(segs[j].len*12);if(v%3===0||v<=0)break;sum+=v;j++;if(sum%12===0)break}
+        if(sum%12===0&&j>i){s+=`(3:2:${j-i}`;for(let q=i;q<j;q++)s+=one(segs[q],Math.round(segs[q].len*12)*3/2);i=j;continue}}
+      const parts=splitLen(u);if(!parts.length){i++;continue}
+      parts.forEach((p,pi)=>{s+=one(pi===0?segs[i]:{...segs[i],head:false},p,pi<parts.length-1)});i++}
+    s+=' |';
+  }
+  return s;
+}
+async function scoreShow(t){
+  const box=$('#score');if(!box||!$('#showScore').checked||!steps.length){if(box)box.hidden=true;return}box.hidden=false;
+  if(!window.ABCJS){if(sc.loading)return;sc.loading=true;try{await loadJs('https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js')}catch(e){sc.loading=false;box.hidden=true;return}sc.loading=false}
+  const end=Math.max(...steps.map(s=>s.t+s.b));
+  if(!sc.bars){sc.bars=barList(song&&song.r,end);sc.key=guessKey([...evR,...evL]);sc.win=-1}
+  const bars=sc.bars;let bi=0;while(bi<bars.length-2&&bars[bi+1]<=t+1e-6)bi++;
+  const per=box.clientWidth>700?3:2,w0=bi-(bi%per);
+  if(w0!==sc.win){sc.win=w0;const w1=Math.min(bars.length-1,w0+per);const map={};
+    const head=`X:1\nL:1/48\nM:none\nK:${sc.key[0]}\n%%staves {R L}\nV:R clef=treble\nV:L clef=bass\n`;
+    let abc=head+'[V:R] ';const rStart=abc.length;const mR={};const rv=voiceAbc(evR,bars,w0,w1,sc.key,mR);for(const k in mR)map[k]=(map[k]||[]).concat(mR[k].map(x=>x+rStart));
+    abc+=rv+'\n[V:L] ';const lStart=abc.length;const mL={};abc+=voiceAbc(evL,bars,w0,w1,sc.key,mL)+'\n';for(const k in mL)map[k]=(map[k]||[]).concat(mL[k].map(x=>x+lStart));
+    try{sc.tune=ABCJS.renderAbc(box,abc,{add_classes:true,staffwidth:Math.max(240,box.clientWidth-30),paddingtop:0,paddingbottom:0,paddingleft:4,paddingright:4})[0]}catch(e){box.hidden=true;return}
+    sc.map=map;sc.els={};
+    sc.tune.lines.forEach(l=>(l.staff||[]).forEach(st=>st.voices.forEach(v=>v.forEach(e=>{if(e.el_type==='note'&&e.abselem)sc.els[e.startChar]=e.abselem.elemset||[]}))));
+    const lb=document.createElement('div');lb.className='scnum';lb.textContent=`${w0+1}〜${w1}しょうせつめ`;box.appendChild(lb);
+  }
+  box.querySelectorAll('.cur').forEach(x=>x.classList.remove('cur'));
+  for(const c of (sc.map[Math.round(t*1000)]||[]))for(const el of (sc.els[c]||[]))el.classList.add('cur');
+}
+function scoreFollow(p){if(!steps.length)return;let lo=0,hi=steps.length-1;while(lo<hi){const mid=(lo+hi+1)>>1;if(steps[mid].t<=p+1e-6)lo=mid;else hi=mid-1}const t=steps[lo].t;if(t!==sc.lastT){sc.lastT=t;scoreShow(t)}}
+
 /* ---- ほぞん（GAS） ---- */
 const gasUrl=()=>(store.get('rp-gas','')||GAS_URL).trim();
 const gasOk=()=>/^https:\/\/script\.google(usercontent)?\.com\//.test(gasUrl());
@@ -469,6 +551,7 @@ async function saveSong(s){
 
 /* ---- きょくを よみこむ ---- */
 function load(s){
+  scoreReset();
   if(demo){demo=null;$('#demo').textContent='お手本を きく';try{piano&&piano.releaseAll()}catch(e){}}
   const b=buildSteps(s.r,s.l);song=s;steps=b.steps;evR=b.R;evL=b.L;idx=0;win=null;anim=null;
   layout();pos=view()[0]?view()[0].t:0;
@@ -502,6 +585,7 @@ document.querySelector('.qbar').onclick=e=>{const b=e.target.closest('.qb');if(b
 new MutationObserver(()=>{const d=$('#demo').textContent==='とめる';$('#qDemo').innerHTML=d?'■<span> とめる</span>':'♪<span> お手本</span>'}).observe($('#demo'),{childList:true,characterData:true,subtree:true});
 $('#calib').onclick=()=>{if(listening)calibrate()};
 $('#showF').onchange=render;
+$('#showScore').onchange=()=>{scoreReset();render()};
 $('#bpm').oninput=()=>{$('#bpmv').textContent=$('#bpm').value};
 $('#skip').onclick=()=>{win=null;if(demo)stopDemo();next()};
 $('#back').onclick=()=>{win=null;if(demo)stopDemo();jump(idx-1);sayStep(view()[idx])};
@@ -568,7 +652,7 @@ function cleanCanvas(c){const w=c.width,h=c.height,g=c.getContext('2d');const sw
   g.putImageData(A,0,0);return c}
 async function shrink(f){const bm=await createImageBitmap(f);const sc=Math.min(1,1800/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);cleanCanvas(c);return c.toDataURL('image/jpeg',.85).split(',')[1]}
 const toTok=arr=>(arr||[]).map(n=>{const p=String(n.p||'R').replace(/\s/g,'');const f=n.f?String(n.f).replace(/\s/g,''):'';const b=+n.b>0?+n.b:1;return p+(f&&p!=='R'&&/^[1-5](\+[1-5])*$/.test(f)?'@'+f:'')+(b!==1?'/'+b:'')}).join(' ');
-function total(s){let t=0;for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){const r=/\/([\d.]+)$/.exec(tk);t+=r?+r[1]:1}return t}
+function total(s){let t=0;for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){if(tk[0]==='#')continue;const r=/\/([\d.]+)$/.exec(tk);t+=r?+r[1]:1}return t}
 
 
 /* ---- MIDIファイルを よみこむ（読み間違いが ない） ---- */
@@ -732,8 +816,11 @@ function finishMeasures(ms){
   const ex=expandRepeats(ms).map(m=>({right:cp(m.right),left:cp(m.left)}));
   const tot=a=>a.reduce((x,n)=>x+n.b,0);
   for(const m of ex){const d=q(tot(m.right)-tot(m.left));if(d>0)m.left.push({p:'R',b:d});if(d<0)m.right.push({p:'R',b:-d})}
+  /* しょうせつの ながさを #b:4x12,1.333 のように メモする（がくふ ひょうじ よう） */
+  const lens=ex.map(m=>q(tot(m.right))).filter(x=>x>0),rl=[];for(const x of lens){const l=rl[rl.length-1];if(l&&l[0]===x)l[1]++;else rl.push([x,1])}
+  const bt=rl.length?'#b:'+rl.map(([x,c])=>c>1?x+'x'+c:''+x).join(',')+' ':'';
   for(const h of['right','left']){let last=null;for(const m of ex)m[h]=m[h].filter(x=>{if(x.p==='H'){if(last){last.b=q(last.b+x.b);return false}x.p='R';return true}last=x.p==='R'?null:x;return true})}
-  return{r:toTok(ex.flatMap(m=>m.right)),l:toTok(ex.flatMap(m=>m.left))};
+  return{r:bt+toTok(ex.flatMap(m=>m.right)),l:toTok(ex.flatMap(m=>m.left))};
 }
 function musicXmlToSong(text){const x=musicXmlMeasures(text);const t=finishMeasures(x.ms);return{r:t.r,l:t.l,t:x.t,n:x.n}}
 /* Audiveris が からっぽに した 小節を、AI の よみとりで おぎなう（小節の かずが おなじ ときだけ） */
