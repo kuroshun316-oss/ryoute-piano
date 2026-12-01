@@ -74,7 +74,11 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;d
 .pg{position:relative}
 .pg img{height:96px;border-radius:8px;display:block}
 .pg b{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.7);color:#fff;border-radius:999px;padding:0 8px;font-size:13px}
-.pg button{position:absolute;right:2px;top:2px;width:30px;height:30px;border-radius:50%;border:0;background:#e63946;color:#fff;font-weight:800;cursor:pointer}
+.pg button{position:absolute;top:2px;width:30px;height:30px;border-radius:50%;border:0;background:#e63946;color:#fff;font-weight:800;cursor:pointer}
+.pg button.x{right:2px}
+.pg .mv{display:flex;justify-content:space-between;margin-top:4px}
+.pg .mv button{position:static;background:#2c2245;border:2px solid #5b4a7e;width:40px;height:36px;border-radius:10px}
+.pg .mv button:disabled{opacity:.3}
 select.full{width:100%;margin-top:8px}
 @media(max-width:700px){.cols{grid-template-columns:1fr}.judge{font-size:22px;min-width:56px}.qb span{display:none}}
 /* スマホを よこに した とき：けんばんと おちてくる 音を 画面いっぱいに */
@@ -144,7 +148,7 @@ select.full{width:100%;margin-top:8px}
   <div class="cols">
     <div>
       <h2>写真で がくふ</h2>
-      <p class="hint" style="margin:0 0 10px">1まいずつ とっても、なんまい えらんでも OK。ページを ぜんぶ ならべてから「よむ」を おすと、1きょくに まとめて ほぞんします。</p>
+      <p class="hint" style="margin:0 0 10px">1まいずつ とっても、なんまい えらんでも OK。◀ ▶ で ページの じゅんばんを なおせます。楽譜に ページばんごうが あれば、その じゅんに ならべなおして つなげます。</p>
       <label class="drop"><span id="dropTxt">＋ ページを ふやす（写真を とる・えらぶ）</span><input type="file" id="photo" accept="image/*" multiple></label>
       <div class="tray" id="tray"></div>
       <select id="dest" class="full" aria-label="よんだ がくふの いれさき"><option value="new">あたらしい きょくに する</option><option value="append">いま えらんでいる きょくの つづきに たす</option></select>
@@ -501,7 +505,9 @@ $('#saveGas').onclick=()=>{store.set('rp-gas',$('#gas').value.trim());$('#status
 let files=[];
 function renderTray(){
   const t=$('#tray');t.innerHTML='';
-  files.forEach((f,i)=>{const d=document.createElement('div');d.className='pg';const im=document.createElement('img');im.src=f.url;im.alt=`${i+1}ページめ`;const b=document.createElement('b');b.textContent=i+1;const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label',`${i+1}ページめを けす`);x.onclick=()=>{files.splice(i,1);renderTray()};d.append(im,b,x);t.appendChild(d)});
+  files.forEach((f,i)=>{const d=document.createElement('div');d.className='pg';const im=document.createElement('img');im.src=f.url;im.alt=`${i+1}ページめ`;const b=document.createElement('b');b.textContent=i+1;const x=document.createElement('button');x.className='x';x.textContent='×';x.setAttribute('aria-label',`${i+1}ページめを けす`);x.onclick=()=>{files.splice(i,1);renderTray()};
+    const mv=document.createElement('div');mv.className='mv';const l=document.createElement('button');l.textContent='◀';l.setAttribute('aria-label',`${i+1}ページめを まえへ`);l.disabled=i===0;l.onclick=()=>{[files[i-1],files[i]]=[files[i],files[i-1]];renderTray()};
+    const r=document.createElement('button');r.textContent='▶';r.setAttribute('aria-label',`${i+1}ページめを うしろへ`);r.disabled=i===files.length-1;r.onclick=()=>{[files[i+1],files[i]]=[files[i],files[i+1]];renderTray()};mv.append(l,r);d.append(im,b,x,mv);t.appendChild(d)});
   $('#dropTxt').textContent=files.length?`＋ ページを ふやす（いま ${files.length}ページ）`:'＋ ページを ふやす（写真を とる・えらぶ）';
   $('#read').disabled=!files.length;$('#read').textContent=files.length>1?`${files.length}ページを よんで 1きょくに する`:'がくふを よむ';
 }
@@ -522,17 +528,29 @@ $('#read').onclick=async()=>{
   const st=$('#status');if(!files.length)return;
   if(!gasOk()){st.textContent='せっていに 写真よみとり係（GAS）の URL を 入れてね';$('details').open=true;return}
   $('#read').disabled=true;const join=$('#join').checked,name=$('#ttl').value.trim();let R='',L='',title='',made=[],fails=0,pageInfo=[];
+  const pages=[];
   for(let i=0;i<files.length;i++){
     st.textContent=`${i+1}/${files.length}まいめを よんでいます…（1まい 20〜40びょう）`;
     try{
       const image=await shrink(files[i].file);const j=await gas({action:'read',image,mime:'image/jpeg'});
       if(j.error){fails++;st.textContent=`${i+1}まいめ：${j.error}`;await new Promise(r=>setTimeout(r,1200));continue}
       const r=toTok(j.right),l=toTok(j.left);if(!buildSteps(r,l).steps.length){fails++;continue}
-      title=title||String(j.title||'');pageInfo.push(`${i+1}ページめ：${j.systems||'?'}だん・${j.measures||'?'}しょうせつ（${Math.round(total(r))}はく）`);
-      if(join){const tr=total(R),tl=total(L);if(tl<tr)L+=(L?' ':'')+'R/'+(tr-tl);if(tr<tl)R+=(R?' ':'')+'R/'+(tl-tr);R+=(R?' ':'')+r;L+=(L?' ':'')+l}
-      else made.push({t:(name||j.title||'しゃしんの きょく')+(files.length>1?` ${i+1}`:''),r,l});
+      title=title||String(j.title||'');
+      pages.push({i,r,l,j,pg:Number.isFinite(+j.page)&&j.page!==null&&j.page!==''?+j.page:null,fm:Number.isFinite(+j.first_measure)&&j.first_measure!==null?+j.first_measure:null});
     }catch(e){fails++}
   }
+  /* 楽譜に ページばんごう（または 小節ばんごう）が ぜんぶ あれば、その じゅんに ならべる */
+  let sorted=false;
+  if(pages.length>1){
+    const key=pages.every(p=>p.pg!==null)&&new Set(pages.map(p=>p.pg)).size===pages.length?'pg':pages.every(p=>p.fm!==null)&&new Set(pages.map(p=>p.fm)).size===pages.length?'fm':null;
+    if(key){const before=pages.map(p=>p.i).join();pages.sort((a,b)=>a[key]-b[key]);sorted=pages.map(p=>p.i).join()!==before}
+  }
+  for(const p of pages){
+    pageInfo.push(`${p.i+1}まいめ${p.pg!==null?`（${p.pg}ページ）`:''}：${p.j.systems||'?'}だん・${p.j.measures||'?'}しょうせつ`);
+    if(join){const jj=joinParts(R,L,p.r,p.l);R=jj.r;L=jj.l}
+    else made.push({t:(name||p.j.title||'しゃしんの きょく')+(files.length>1?` ${p.i+1}`:''),r:p.r,l:p.l});
+  }
+  if(sorted)pageInfo.unshift('楽譜の ページばんごうの じゅんに ならべなおしました');
   if(join&&R)made.push({t:name||title||'しゃしんの きょく',r:R,l:L});
   if(!made.length){st.textContent='よみとれませんでした。もっと ちかくで、あかるい ところで とってみてね';$('#read').disabled=false;return}
   st.textContent='ほぞんしています…';let saved=0;
