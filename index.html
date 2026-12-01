@@ -153,11 +153,12 @@ select.full{width:100%;margin-top:8px}
       <div class="tray" id="tray"></div>
       <select id="dest" class="full" aria-label="よんだ がくふの いれさき"><option value="new">あたらしい きょくに する</option><option value="append">いま えらんでいる きょくの つづきに たす</option></select>
       <label class="tg"><input type="checkbox" id="join" checked>ぜんぶの ページを 1きょくに つなげる</label>
+      <label class="tg"><input type="checkbox" id="careful" checked>ていねいに よむ（1だんずつ 大きくして よむ。せいかくだけど 時間が かかる）</label>
       <input type="text" id="ttl" placeholder="きょくの なまえ（なくても OK）" aria-label="きょくの なまえ">
       <div class="row" style="margin-top:10px"><button class="btn main" id="read" disabled>がくふを よむ</button><button class="btn" id="clrTray">ページを ぜんぶ けす</button></div>
       <p class="msg" id="status" aria-live="polite"></p>
-      <label class="drop" style="margin-top:12px"><span>♪ MIDIファイルを よみこむ（読み間違いなし）</span><input type="file" id="midi"></label>
-      <p class="hint" style="margin:4px 0 0">楽譜サイトで かった MIDIファイル（.mid）を えらぶと、みぎて・ひだりてに わけて とりこみます。</p>
+      <label class="drop" style="margin-top:12px"><span>♪ MIDI・MusicXML ファイルを よみこむ（読み間違いなし）</span><input type="file" id="midi"></label>
+      <p class="hint" style="margin:4px 0 0">楽譜サイトで かった MIDI（.mid）や、Audiveris・PlayScore で 書きだした MusicXML（.musicxml / .mxl）を えらぶと、みぎて・ひだりてに わけて とりこみます。</p>
     </div>
     <div>
       <h2>じぶんで 入力・なおす</h2>
@@ -611,7 +612,19 @@ function midiToSong(tracks){
   return{r:notesToTok(R),l:notesToTok(L),how};
 }
 $('#midi').onchange=async e=>{
-  const f=e.target.files[0];if(f&&!/\.(mid|midi)$/i.test(f.name)&&!/midi/.test(f.type)){$('#photo').onchange({target:{files:e.target.files,set value(v){}}});e.target.value='';return}
+  const f=e.target.files[0];
+  if(f&&/\.(musicxml|xml|mxl)$/i.test(f.name)){e.target.value='';const st=$('#status');
+    try{st.textContent='MusicXMLを よんでいます…';
+      const text=/\.mxl$/i.test(f.name)?await unzipMxl(await f.arrayBuffer()):await f.text();
+      const sg=musicXmlToSong(text);
+      const s={t:($('#ttl').value.trim()||sg.t||f.name.replace(/\.(musicxml|xml|mxl)$/i,'')).slice(0,40),r:sg.r,l:sg.l};
+      if(!buildSteps(s.r,s.l).steps.length)throw new Error('音が 見つかりませんでした');
+      st.textContent='ほぞんしています…';const ok=await saveSong(s);mine.push(s);store.set('rp-my',mine);fillSongs('m'+(mine.length-1));load(s);
+      st.textContent=`「${s.t}」を MusicXMLから よみこみました（${sg.n}しょうせつ）。${ok?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}`;
+      scrollTo({top:0,behavior:'smooth'});
+    }catch(err){st.textContent='MusicXMLを よめませんでした：'+(err.message||err)}
+    return}
+  if(f&&!/\.(mid|midi)$/i.test(f.name)&&!/midi/.test(f.type)){$('#photo').onchange({target:{files:e.target.files,set value(v){}}});e.target.value='';return}
   e.target.value='';if(!f)return;const st=$('#status');
   try{
     const tr=parseMidi(await f.arrayBuffer());const sg=midiToSong(tr);
@@ -622,6 +635,86 @@ $('#midi').onchange=async e=>{
     scrollTo({top:0,behavior:'smooth'});
   }catch(err){st.textContent='MIDIを よめませんでした：'+(err.message||err)}
 };
+/* ---- MusicXML（.musicxml / .xml / .mxl）を よみこむ：Audiveris・PlayScore などの けっかを そのまま つかえる ---- */
+async function unzipMxl(buf){
+  const d=new DataView(buf),u8=new Uint8Array(buf);let eo=-1;
+  for(let i=buf.byteLength-22;i>=Math.max(0,buf.byteLength-65600);i--)if(d.getUint32(i,true)===0x06054b50){eo=i;break}
+  if(eo<0)throw new Error('mxl ファイルが こわれています');
+  const n=d.getUint16(eo+10,true);let p=d.getUint32(eo+16,true);const files={};
+  for(let k=0;k<n;k++){const meth=d.getUint16(p+10,true),cs=d.getUint32(p+20,true),nl=d.getUint16(p+28,true),xl=d.getUint16(p+30,true),cl=d.getUint16(p+32,true),lo=d.getUint32(p+42,true);
+    const name=new TextDecoder().decode(u8.subarray(p+46,p+46+nl));files[name]={meth,cs,lo};p+=46+nl+xl+cl}
+  const read=async name=>{const f=files[name];if(!f)return null;const ln=d.getUint16(f.lo+26,true),lx=d.getUint16(f.lo+28,true),st=f.lo+30+ln+lx,raw=u8.slice(st,st+f.cs);
+    if(f.meth===0)return new TextDecoder().decode(raw);
+    if(f.meth!==8||!window.DecompressionStream)throw new Error('この mxl は ひらけません（.musicxml で 書きだしてね）');
+    return await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()};
+  let root=null;const c=await read('META-INF/container.xml');
+  if(c){const m=/full-path="([^"]+)"/.exec(c);if(m)root=m[1]}
+  if(!root)root=Object.keys(files).find(k=>!k.startsWith('META-INF')&&/\.(xml|musicxml)$/i.test(k));
+  const x=root&&await read(root);if(!x)throw new Error('mxl の 中に がくふが ありません');return x;
+}
+function musicXmlToSong(text){
+  const doc=new DOMParser().parseFromString(text,'application/xml');
+  if(doc.querySelector('parsererror')||!doc.querySelector('part'))throw new Error('MusicXML では ありません');
+  const kids=(el,tag)=>[...(el?el.children:[])].filter(c=>c.localName===tag);
+  const kid=(el,tag)=>kids(el,tag)[0]||null;
+  const txt=(el,tag)=>{const k=kid(el,tag);return k?k.textContent.trim():''};
+  const parts=[...doc.querySelectorAll('part')];
+  const staves=p=>{let s=1;for(const e of p.getElementsByTagName('staves'))s=Math.max(s,+e.textContent||1);return s};
+  /* どの パートの どの だんを みぎて・ひだりてに するか */
+  let plan;
+  const piano=parts.find(p=>staves(p)>=2);
+  if(piano)plan=[{p:piano,staff:1,h:'R'},{p:piano,staff:2,h:'L'}];
+  else if(parts.length>=2)plan=[{p:parts[0],staff:0,h:'R'},{p:parts[1],staff:0,h:'L'}];
+  else plan=[{p:parts[0],staff:0,h:'R'}];
+  const nM=Math.max(...[...new Set(plan.map(x=>x.p))].map(p=>kids(p,'measure').length));
+  const ms=[];for(let i=0;i<nM;i++)ms.push({rs:false,re:false,e:0,right:[],left:[],len:0,ts:0});
+  const STEP={C:0,D:2,E:4,F:5,G:7,A:9,B:11},q=x=>Math.round(x*1000)/1000;
+  for(const pp of new Set(plan.map(x=>x.p))){
+    let div=1,tsLen=4;const hold={};/* タイで のびている 音 */
+    kids(pp,'measure').forEach((M,mi)=>{
+      const m=ms[mi];let pos=0,maxPos=0,lastStart=0;const notes={R:[],L:[]};
+      for(const el of M.children){
+        const tag=el.localName;
+        if(tag==='attributes'){const dv=txt(el,'divisions');if(dv)div=+dv||div;const t=kid(el,'time');if(t){const b=+txt(t,'beats'),bt=+txt(t,'beat-type');if(b&&bt)tsLen=b*4/bt}}
+        else if(tag==='backup'){pos-=(+txt(el,'duration')||0)/div}
+        else if(tag==='forward'){pos+=(+txt(el,'duration')||0)/div;maxPos=Math.max(maxPos,pos)}
+        else if(tag==='barline'){const rp=kid(el,'repeat');if(rp){if(rp.getAttribute('direction')==='forward')m.rs=true;if(rp.getAttribute('direction')==='backward')m.re=true}
+          const en=kid(el,'ending');if(en&&/start/.test(en.getAttribute('type')||'')){const k=parseInt(en.getAttribute('number'));if(k)m.e=k}}
+        else if(tag==='note'){
+          if(kid(el,'grace')||kid(el,'cue'))continue;
+          const dur=(+txt(el,'duration')||0)/div;const isChord=!!kid(el,'chord');const st=isChord?lastStart:pos;if(!isChord){lastStart=pos;pos+=dur;maxPos=Math.max(maxPos,pos)}
+          if(kid(el,'rest'))continue;
+          const pi=kid(el,'pitch');if(!pi)continue;
+          const midi=12*(+txt(pi,'octave')+1)+STEP[txt(pi,'step')]+Math.round(+txt(pi,'alter')||0);
+          const sf=+txt(el,'staff')||1;const pl=plan.find(x=>x.p===pp&&(!x.staff||x.staff===sf));if(!pl)continue;
+          const ties=kids(el,'tie').map(t=>t.getAttribute('type'));
+          const fe=el.getElementsByTagName('fingering')[0];const f=fe?parseInt(fe.textContent):0;
+          const hk=pl.h+midi;
+          if(ties.includes('stop')&&hold[hk]&&hold[hk].mi===mi&&Math.abs(hold[hk].n.e-st)<1e-3){hold[hk].n.e=st+dur;if(!ties.includes('start'))delete hold[hk];continue}
+          if(ties.includes('stop')&&hold[hk]){if(!ties.includes('start'))delete hold[hk];continue}/* 小節を またぐ タイは ひきなおさない */
+          const n={s:st,e:st+dur,m:midi,f:f>=1&&f<=5?f:0};notes[pl.h].push(n);
+          if(ties.includes('start'))hold[hk]={n,mi};
+        }
+      }
+      const implicit=M.getAttribute('implicit')==='yes';
+      m.len=Math.max(m.len,implicit?maxPos:Math.max(maxPos,mi===0&&maxPos<tsLen?maxPos:tsLen));
+      for(const h of['R','L'])if(notes[h].length)(m['_'+h]=m['_'+h]||[]).push(...notes[h]);
+    });
+  }
+  const handArr=(ns,len)=>{
+    const by=new Map();for(const n of ns||[]){const s=q(n.s);const g=by.get(s)||{ms:new Map(),e:0};g.ms.set(n.m,n.f);g.e=Math.max(g.e,q(n.e));by.set(s,g)}
+    const ts=[...by.keys()].sort((a,b)=>a-b),out=[];let cur=0;
+    ts.forEach((t,i)=>{if(t>cur+1e-3)out.push({p:'R',b:q(t-cur)});if(t<cur-1e-3)return;
+      const g=by.get(t),nx=i+1<ts.length?ts[i+1]:Math.max(g.e,len);const end=Math.min(Math.max(g.e,t+.001),nx);
+      const arr=[...g.ms.entries()].sort((a,b)=>a[0]-b[0]);const f=arr.every(x=>x[1])?arr.map(x=>x[1]).join('+'):'';
+      out.push({p:arr.map(x=>mName(x[0])).join('+'),b:q(end-t),f});cur=end});
+    if(len>cur+1e-3)out.push({p:'R',b:q(len-cur)});
+    return out};
+  for(const m of ms){m.right=handArr(m._R,m.len);m.left=plan.length>1?handArr(m._L,m.len):[]}
+  const t=measuresToTok(expandRepeats(ms.filter(m=>m.len>0)));
+  const title=(doc.querySelector('work-title')||doc.querySelector('movement-title')||{}).textContent;
+  return{r:t.r,l:t.l,t:(title||'').trim(),n:ms.length};
+}
 /* くりかえし（|: :| と 1かっこ・2かっこ）を ひらいて、小節を 1れつに する */
 function expandRepeats(ms){const out=[],used=new Set();let start=0,pass=1,guard=0;
   for(let i=0;i<ms.length&&guard++<4000;i++){const m=ms[i]||{},e=+m.e||0;
@@ -637,11 +730,11 @@ function measuresToTok(ms){let R='',L='';for(const m of ms){const r=toTok(m.righ
 function cropB64(bm,box,maxW){const H=bm.height,W=bm.width;let[y0,x0,y1,x1]=box.map(Number);const py=(y1-y0)*.12+8;y0=Math.max(0,y0-py);y1=Math.min(1000,y1+py);x0=Math.max(0,x0-15);x1=Math.min(1000,x1+15);
   const sx=x0/1000*W,sy=y0/1000*H,sw=(x1-x0)/1000*W,sh=(y1-y0)/1000*H;const sc=Math.min(1.6,maxW/sw);const c=document.createElement('canvas');c.width=Math.round(sw*sc);c.height=Math.round(sh*sc);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(bm,sx,sy,sw,sh,0,0,c.width,c.height);cleanCanvas(c);return c.toDataURL('image/jpeg',.9).split(',')[1]}
-const SPLIT_READ=false; /* 1段ずつ よむ方式（時間が かかるので いまは つかわない） */
+const SPLIT_READ=false; /* true に すると いつも 1段ずつ よむ（ふだんは「ていねいに よむ」で えらぶ） */
 async function readPage(file,prog){
   const bm=await createImageBitmap(file);
   const whole=async()=>{return gas({action:'read',image:await shrink(file),mime:'image/jpeg'})};
-  if(!SPLIT_READ)return whole();
+  if(!SPLIT_READ&&!$('#careful').checked)return whole();
   let lay;try{lay=await gas({action:'layout',image:await shrink(file),mime:'image/jpeg'})}catch(e){return whole()}
   const boxes=(lay&&!lay.error&&Array.isArray(lay.systems)?lay.systems:[]).map(s=>s&&s.box_2d).filter(b=>Array.isArray(b)&&b.length===4&&b[2]-b[0]>20&&b[3]-b[1]>200).sort((a,b)=>a[0]-b[0]);
   if(lay&&lay.error&&!boxes.length)return lay;
@@ -660,17 +753,17 @@ async function readPage(file,prog){
 $('#read').onclick=async()=>{
   const st=$('#status');if(!files.length)return;
   if(!gasOk()){st.textContent='せっていに 写真よみとり係（GAS）の URL を 入れてね';$('details').open=true;return}
-  $('#read').disabled=true;const join=$('#join').checked,name=$('#ttl').value.trim();let R='',L='',title='',made=[],fails=0,pageInfo=[];
+  $('#read').disabled=true;const join=$('#join').checked,name=$('#ttl').value.trim();let R='',L='',title='',made=[],fails=0,pageInfo=[],why=[];
   const pages=[];
   for(let i=0;i<files.length;i++){
     st.textContent=`${i+1}/${files.length}まいめを よんでいます…（1まい 1〜3ぷん）`;
     try{
       const j=await readPage(files[i].file,(a,b)=>st.textContent=`${i+1}/${files.length}まいめ：${a}/${b}だんめを 大きくして よんでいます…`);
-      if(j.error){fails++;st.textContent=`${i+1}まいめ：${j.error}`;await new Promise(r=>setTimeout(r,1200));continue}
-      const mt=j._ms?measuresToTok(j._ms):null;const r=mt?mt.r:toTok(j.right),l=mt?mt.l:toTok(j.left);if(!buildSteps(r,l).steps.length){fails++;continue}
+      if(j.error){fails++;why.push(`${i+1}まいめ：${j.error}`);st.textContent=`${i+1}まいめ：${j.error}`;await new Promise(r=>setTimeout(r,1200));continue}
+      const mt=j._ms?measuresToTok(j._ms):null;const r=mt?mt.r:toTok(j.right),l=mt?mt.l:toTok(j.left);if(!buildSteps(r,l).steps.length){fails++;why.push(`${i+1}まいめ：音が 見つからない（がくふでは ない ページかも）`);continue}
       title=title||String(j.title||'');
       pages.push({i,r,l,j,ms:j._ms||null,pg:Number.isFinite(+j.page)&&j.page!==null&&j.page!==''?+j.page:null,fm:Number.isFinite(+j.first_measure)&&j.first_measure!==null?+j.first_measure:null});
-    }catch(e){fails++}
+    }catch(e){fails++;why.push(`${i+1}まいめ：つうしんが とぎれました`)}
   }
   /* 楽譜に ページばんごう（または 小節ばんごう）が ぜんぶ あれば、その じゅんに ならべる */
   let sorted=false;
@@ -688,7 +781,7 @@ $('#read').onclick=async()=>{
   }
   if(sorted)pageInfo.unshift('楽譜の ページばんごうの じゅんに ならべなおしました');
   if(join&&R)made.push({t:name||title||'しゃしんの きょく',r:R,l:L});
-  if(!made.length){st.textContent='よみとれませんでした。もっと ちかくで、あかるい ところで とってみてね';$('#read').disabled=false;return}
+  if(!made.length){st.textContent='よみとれませんでした。もっと ちかくで、あかるい ところで とってみてね'+(why.length?'\n'+why.join(' ／ '):'');$('#read').disabled=false;return}
   st.textContent='ほぞんしています…';let saved=0;
   const cur=$('#song').value[0]==='m'?mine[+$('#song').value.slice(1)]:null;
   if($('#dest').value==='append'&&cur){
@@ -701,7 +794,7 @@ $('#read').onclick=async()=>{
     store.set('rp-my',mine);fillSongs('m'+(mine.length-made.length));load(made[0]);
   }
   files=[];renderTray();
-  st.textContent=`${$('#dest').value==='append'&&cur?'つづきを たしました':made.length+'きょく よみとりました'}${fails?`（${fails}まいは よめませんでした）`:''}。${saved===made.length?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}まちがいは 右の 入力で なおせます。\n${pageInfo.join(' ／ ')}`;
+  st.textContent=`${$('#dest').value==='append'&&cur?'つづきを たしました':made.length+'きょく よみとりました'}${fails?`（${fails}まいは よめませんでした）`:''}。${saved===made.length?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}まちがいは 右の 入力で なおせます。\n${pageInfo.join(' ／ ')}${why.length?'\nよめなかった ページ：'+why.join(' ／ '):''}`;
   $('#read').disabled=false;scrollTo({top:0,behavior:'smooth'});sayStep(view()[idx]);
 };
 
