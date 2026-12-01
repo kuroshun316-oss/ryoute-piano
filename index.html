@@ -491,8 +491,8 @@ function abcPitch(n,acc){const key=n.L+n.o;let pre='';const cur=key in acc.m?acc
 /* ながさ（1はく＝12）を abc の ながさに わける */
 function splitLen(n){const ok=[48,36,24,18,12,9,6,3],out=[];n=Math.round(n/3)*3;while(n>=3){const p=ok.find(x=>x<=n);out.push(p);n-=p}return out}
 function voiceAbc(ev,bars,w0,w1,k,map){
-  let s='',acc=null;
-  const one=(g,len,more)=>{if(g.r)return'z'+len+' ';const pos=s.length;const ns=g.e.ms.map(m=>abcPitch(spell(m,k),acc));
+  let s='',acc=null,cnt=0;
+  const one=(g,len,more)=>{const pos=cnt++;if(g.r)return'z'+len+' ';const ns=g.e.ms.map(m=>abcPitch(spell(m,k),acc));
     if(g.head&&map){const key=Math.round(g.e.t*1000);(map[key]=map[key]||[]).push(pos)}
     return(ns.length>1?'['+ns.join('')+']':ns[0])+len+((more||g.tie)?'-':'')+' '};
   for(let bi=w0;bi<w1;bi++){const a=bars[bi],b=bars[bi+1];acc={k:keyAcc(k),m:{}};
@@ -512,19 +512,19 @@ function voiceAbc(ev,bars,w0,w1,k,map){
   return s;
 }
 async function scoreShow(t){
-  const box=$('#score');if(!box||!$('#showScore').checked||!steps.length){if(box)box.hidden=true;return}box.hidden=false;
-  if(!window.ABCJS){if(sc.loading)return;sc.loading=true;try{await loadJs('https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js')}catch(e){sc.loading=false;box.hidden=true;return}sc.loading=false}
+  sc.req=t;const box=$('#score');if(!box||!$('#showScore').checked||!steps.length){if(box)box.hidden=true;return}box.hidden=false;
+  if(!window.ABCJS){if(sc.loading)return;sc.loading=true;try{await loadJs('https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js')}catch(e){sc.loading=false;box.hidden=true;return}sc.loading=false;t=sc.req}
   const end=Math.max(...steps.map(s=>s.t+s.b));
   if(!sc.bars){sc.bars=barList(song&&song.r,end);sc.key=guessKey([...evR,...evL]);sc.win=-1}
   const bars=sc.bars;let bi=0;while(bi<bars.length-2&&bars[bi+1]<=t+1e-6)bi++;
   const per=box.clientWidth>700?3:2,w0=bi-(bi%per);
   if(w0!==sc.win){sc.win=w0;const w1=Math.min(bars.length-1,w0+per);const map={};
     const head=`X:1\nL:1/48\nM:none\nK:${sc.key[0]}\n%%staves {R L}\nV:R clef=treble\nV:L clef=bass\n`;
-    let abc=head+'[V:R] ';const rStart=abc.length;const mR={};const rv=voiceAbc(evR,bars,w0,w1,sc.key,mR);for(const k in mR)map[k]=(map[k]||[]).concat(mR[k].map(x=>x+rStart));
-    abc+=rv+'\n[V:L] ';const lStart=abc.length;const mL={};abc+=voiceAbc(evL,bars,w0,w1,sc.key,mL)+'\n';for(const k in mL)map[k]=(map[k]||[]).concat(mL[k].map(x=>x+lStart));
+    let abc=head+'[V:R] ';const mR={};const rv=voiceAbc(evR,bars,w0,w1,sc.key,mR);for(const k in mR)map[k]=(map[k]||[]).concat(mR[k].map(x=>'R'+x));
+    abc+=rv+'\n[V:L] ';const mL={};abc+=voiceAbc(evL,bars,w0,w1,sc.key,mL)+'\n';for(const k in mL)map[k]=(map[k]||[]).concat(mL[k].map(x=>'L'+x));
     try{sc.tune=ABCJS.renderAbc(box,abc,{add_classes:true,staffwidth:Math.max(240,box.clientWidth-30),paddingtop:0,paddingbottom:0,paddingleft:4,paddingright:4})[0]}catch(e){box.hidden=true;return}
     sc.map=map;sc.els={};
-    sc.tune.lines.forEach(l=>(l.staff||[]).forEach(st=>st.voices.forEach(v=>v.forEach(e=>{if(e.el_type==='note'&&e.abselem)sc.els[e.startChar]=e.abselem.elemset||[]}))));
+    const cn={R:0,L:0};sc.tune.lines.forEach(l=>(l.staff||[]).forEach((st,si)=>{const h=si?'L':'R';(st.voices[0]||[]).forEach(e=>{if(e.el_type==='note')sc.els[h+(cn[h]++)]=(e.abselem&&e.abselem.elemset)||[]})}));
     const lb=document.createElement('div');lb.className='scnum';lb.textContent=`${w0+1}〜${w1}しょうせつめ`;box.appendChild(lb);
   }
   box.querySelectorAll('.cur').forEach(x=>x.classList.remove('cur'));
