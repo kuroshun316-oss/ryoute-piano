@@ -42,6 +42,8 @@ except subprocess.TimeoutExpired:
 files = sorted(glob.glob('out/**/*.mxl', recursive=True), key=os.path.getsize, reverse=True)
 if not files:
     fail('Audiveris が がくふを みつけられませんでした')
+if len(files) > 1:
+    fail('がくふの ならびを よめませんでした（写真が ななめ・くらい かも）')
 print('result:', files[0], os.path.getsize(files[0]), 'bytes')
 with open(files[0], 'rb') as f:
     post({'action': 'omr_put', 'id': ID, 'mxl': base64.b64encode(f.read()).decode()})
