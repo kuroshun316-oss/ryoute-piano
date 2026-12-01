@@ -692,7 +692,7 @@ function musicXmlToSong(text){
           const fe=el.getElementsByTagName('fingering')[0];const f=fe?parseInt(fe.textContent):0;
           const hk=pl.h+midi;
           if(ties.includes('stop')&&hold[hk]&&hold[hk].mi===mi&&Math.abs(hold[hk].n.e-st)<1e-3){hold[hk].n.e=st+dur;if(!ties.includes('start'))delete hold[hk];continue}
-          if(ties.includes('stop')&&hold[hk]){if(!ties.includes('start'))delete hold[hk];continue}/* 小節を またぐ タイは ひきなおさない */
+          if(ties.includes('stop')&&hold[hk]){(m['_H'+pl.h]=m['_H'+pl.h]||[]).push({s:st,e:st+dur});if(!ties.includes('start'))delete hold[hk];else hold[hk].mi=-1;continue}/* 小節を またぐ タイは まえの 音を のばす */
           const n={s:st,e:st+dur,m:midi,f:f>=1&&f<=5?f:0};notes[pl.h].push(n);
           if(ties.includes('start'))hold[hk]={n,mi};
         }
@@ -702,17 +702,23 @@ function musicXmlToSong(text){
       for(const h of['R','L'])if(notes[h].length)(m['_'+h]=m['_'+h]||[]).push(...notes[h]);
     });
   }
-  const handArr=(ns,len)=>{
+  const handArr=(ns,len,hs)=>{
     const by=new Map();for(const n of ns||[]){const s=q(n.s);const g=by.get(s)||{ms:new Map(),e:0};g.ms.set(n.m,n.f);g.e=Math.max(g.e,q(n.e));by.set(s,g)}
+    for(const n of hs||[]){const s=q(n.s);const g=by.get(s)||{ms:new Map(),e:0};g.e=Math.max(g.e,q(n.e));by.set(s,g)}
     const ts=[...by.keys()].sort((a,b)=>a-b),out=[];let cur=0;
     ts.forEach((t,i)=>{if(t>cur+1e-3)out.push({p:'R',b:q(t-cur)});if(t<cur-1e-3)return;
       const g=by.get(t),nx=i+1<ts.length?ts[i+1]:Math.max(g.e,len);const end=Math.min(Math.max(g.e,t+.001),nx);
       const arr=[...g.ms.entries()].sort((a,b)=>a[0]-b[0]);const f=arr.every(x=>x[1])?arr.map(x=>x[1]).join('+'):'';
-      out.push({p:arr.map(x=>mName(x[0])).join('+'),b:q(end-t),f});cur=end});
+      out.push({p:arr.length?arr.map(x=>mName(x[0])).join('+'):'H',b:q(end-t),f});cur=end});
     if(len>cur+1e-3)out.push({p:'R',b:q(len-cur)});
     return out};
-  for(const m of ms){m.right=handArr(m._R,m.len);m.left=plan.length>1?handArr(m._L,m.len):[]}
-  const t=measuresToTok(expandRepeats(ms.filter(m=>m.len>0)));
+  for(const m of ms){m.right=handArr(m._R,m.len,m._HR);m.left=plan.length>1?handArr(m._L,m.len,m._HL):[]}
+  /* くりかえしを ひらいてから、小節を またぐ タイ（H）を まえの 音に つなげる → 音と 音の あいだに すきまが できない */
+  const ex=expandRepeats(ms.filter(m=>m.len>0)).map(m=>({right:m.right.map(x=>({...x})),left:m.left.map(x=>({...x}))}));
+  const tot=a=>a.reduce((x,n)=>x+n.b,0);
+  if(plan.length>1)for(const m of ex){const d=q(tot(m.right)-tot(m.left));if(d>0)m.left.push({p:'R',b:d});if(d<0)m.right.push({p:'R',b:-d})}
+  for(const h of['right','left']){let last=null;for(const m of ex)m[h]=m[h].filter(x=>{if(x.p==='H'){if(last){last.b=q(last.b+x.b);return false}x.p='R';return true}last=x.p==='R'?null:x;return true})}
+  const t={r:toTok(ex.flatMap(m=>m.right)),l:toTok(ex.flatMap(m=>m.left))};
   const title=(doc.querySelector('work-title')||doc.querySelector('movement-title')||{}).textContent;
   return{r:t.r,l:t.l,t:(title||'').trim(),n:ms.length};
 }
