@@ -334,7 +334,7 @@ $('#demo').onclick=async()=>{
   if(window.Tone&&piano&&!pianoReady){$('#jTxt').textContent='ピアノの 音を よみこんでいます…';for(let i=0;i<40&&!pianoReady;i++)await new Promise(r=>setTimeout(r,150))}
   paused=true;win=null;try{speechSynthesis.cancel()}catch(e){}
   const v=view(),s0=v[idx];if(!s0)return;const t0=s0.t,sp=spb(),start=audioNow()+.35;
-  for(const [h,ev] of [['R',evR],['L',evL]]){if(!useHand(h)&&mode!=='B'&&mode!=='S')continue;
+  for(const [h,ev] of [['R',evR],['L',evL]]){
     for(const e of ev){if(e.t+0.001<t0)continue;play(e.ms,start+(e.t-t0)*sp,e.b*sp*.98,h==='R'?.8:.55)}}
   demo={t0,start,spb:sp};document.querySelectorAll('.fg').forEach(e=>e.remove());document.querySelectorAll('.on').forEach(e=>e.classList.remove('on','R','L'));
   $('#demo').textContent='とめる';setStatus();
