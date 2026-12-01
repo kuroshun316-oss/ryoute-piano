@@ -156,7 +156,7 @@ select.full{width:100%;margin-top:8px}
       <input type="text" id="ttl" placeholder="きょくの なまえ（なくても OK）" aria-label="きょくの なまえ">
       <div class="row" style="margin-top:10px"><button class="btn main" id="read" disabled>がくふを よむ</button><button class="btn" id="clrTray">ページを ぜんぶ けす</button></div>
       <p class="msg" id="status" aria-live="polite"></p>
-      <label class="drop" style="margin-top:12px"><span>♪ MIDIファイルを よみこむ（読み間違いなし）</span><input type="file" id="midi" accept=".mid,.midi,audio/midi,audio/x-midi"></label>
+      <label class="drop" style="margin-top:12px"><span>♪ MIDIファイルを よみこむ（読み間違いなし）</span><input type="file" id="midi"></label>
       <p class="hint" style="margin:4px 0 0">楽譜サイトで かった MIDIファイル（.mid）を えらぶと、みぎて・ひだりてに わけて とりこみます。</p>
     </div>
     <div>
@@ -532,7 +532,7 @@ async function pdfPages(file){
     await pg.render({canvasContext:g,viewport:vp}).promise;const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));out.push(new File([b],file.name.replace(/\.pdf$/i,'')+'-'+i+'.jpg',{type:'image/jpeg'}))}
   return out;
 }
-$('#photo').onchange=async e=>{const list=[...e.target.files];e.target.value='';const st=$('#status');st.textContent='';
+$('#photo').onchange=async e=>{const list=[...e.target.files];try{e.target.value=''}catch(_){}const st=$('#status');st.textContent='';
   for(const f of list){
     if(f.type==='application/pdf'||/\.pdf$/i.test(f.name)){st.textContent='PDFを ページごとに わけています…';
       try{const ps=await pdfPages(f);for(const p of ps)files.push({file:p,url:URL.createObjectURL(p)});st.textContent=`PDFから ${ps.length}ページ とりこみました。「がくふを よむ」を おしてね`}
@@ -611,7 +611,8 @@ function midiToSong(tracks){
   return{r:notesToTok(R),l:notesToTok(L),how};
 }
 $('#midi').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;const st=$('#status');
+  const f=e.target.files[0];if(f&&!/\.(mid|midi)$/i.test(f.name)&&!/midi/.test(f.type)){$('#photo').onchange({target:{files:e.target.files,set value(v){}}});e.target.value='';return}
+  e.target.value='';if(!f)return;const st=$('#status');
   try{
     const tr=parseMidi(await f.arrayBuffer());const sg=midiToSong(tr);
     const s={t:($('#ttl').value.trim()||f.name.replace(/\.(mid|midi)$/i,'')).slice(0,40),r:sg.r,l:sg.l};
