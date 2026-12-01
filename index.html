@@ -825,7 +825,7 @@ $('#read').onclick=async()=>{
     if(!join&&p.ms){const t=finishMeasures(p.ms);if(buildSteps(t.r,t.l).steps.length){p.r=t.r;p.l=t.l}}
     pageInfo.push(`${p.i+1}まいめ${p.pg!==null?`（${p.pg}ページ）`:''}：${p.j.omr?`Audiveris・${p.j.measures}しょうせつ${p.j.filled>0?`（${p.j.filled}しょうせつを AI で おぎなった）`:''}`:`${p.j.systems||'?'}だん・${p.j.measures||'?'}しょうせつ`}`);
     if(join&&!allMs){const jj=joinParts(R,L,p.r,p.l);R=jj.r;L=jj.l}
-    else made.push({t:(name||p.j.title||'しゃしんの きょく')+(files.length>1?` ${p.i+1}`:''),r:p.r,l:p.l});
+    else if(!join)made.push({t:(name||p.j.title||'しゃしんの きょく')+(files.length>1?` ${p.i+1}`:''),r:p.r,l:p.l});
   }
   if(sorted)pageInfo.unshift('楽譜の ページばんごうの じゅんに ならべなおしました');
   if(join&&R)made.push({t:name||title||'しゃしんの きょく',r:R,l:L});
