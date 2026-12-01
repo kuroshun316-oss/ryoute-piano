@@ -67,7 +67,36 @@ textarea,input[type=url],input[type=text]{width:100%;font:15px/1.5 ui-monospace,
 input[type=text]{font-family:inherit;font-size:16px}
 textarea{min-height:90px}
 details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;display:flex;align-items:center}
-@media(max-width:700px){.cols{grid-template-columns:1fr}.judge{font-size:22px;min-width:56px}}
+.qbar{display:flex;gap:6px;flex:none}
+.qb{min-height:40px;min-width:44px;border-radius:12px;border:2px solid #5b4a7e;background:#2c2245;color:var(--ink);font:inherit;font-weight:800;font-size:14px;padding:4px 10px;cursor:pointer}
+.qb.hot{background:var(--acc);border-color:var(--acc);color:#fff}
+.tray{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pg{position:relative}
+.pg img{height:96px;border-radius:8px;display:block}
+.pg b{position:absolute;left:4px;top:4px;background:rgba(0,0,0,.7);color:#fff;border-radius:999px;padding:0 8px;font-size:13px}
+.pg button{position:absolute;right:2px;top:2px;width:30px;height:30px;border-radius:50%;border:0;background:#e63946;color:#fff;font-weight:800;cursor:pointer}
+select.full{width:100%;margin-top:8px}
+@media(max-width:700px){.cols{grid-template-columns:1fr}.judge{font-size:22px;min-width:56px}.qb span{display:none}}
+/* スマホを よこに した とき：けんばんと おちてくる 音を 画面いっぱいに */
+@media (orientation:landscape) and (max-height:560px){
+  .band:first-of-type{padding:4px max(env(safe-area-inset-left),10px) 4px max(env(safe-area-inset-right),10px)}
+  h1{display:none}
+  .top{flex-wrap:nowrap}
+  .top .row{flex-wrap:nowrap;width:100%}
+  .top select{flex:1}
+  .top .btn,.top select{min-height:36px;font-size:14px;padding:2px 12px}
+  .status{margin-top:4px;min-height:42px;padding:2px 8px;gap:8px}
+  .judge{font-size:18px;min-width:52px}
+  .stxt{font-size:13px;line-height:1.25}
+  .stxt small{font-size:12px}
+  .meter{width:60px}
+  .qb{min-height:36px;padding:2px 10px}
+  .roll{margin-top:4px;border-radius:10px}
+  #fall{height:calc(100vh - 36px - 42px - 32vh - 22px);height:calc(100dvh - 36px - 42px - 32dvh - 22px);min-height:120px}
+  .kb{height:32vh;height:32dvh}
+  .wk{font-size:12px}
+  .legend{display:none}
+}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
 </head>
@@ -84,6 +113,7 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;d
     <span class="judge" id="jBig">♪</span>
     <span class="stxt"><span id="jTxt">マイクを オンにして ほんものの ピアノを ひこう</span><small id="heard"></small></span>
     <span class="meter" title="黄色い線より 大きい音だけ きく"><i id="lv"></i><b id="thMark"></b></span>
+    <span class="qbar"><button class="qb" data-p="back" aria-label="もどる">◀<span> もどる</span></button><button class="qb hot" data-p="demo" id="qDemo">♪<span> お手本</span></button><button class="qb" data-p="skip" aria-label="とばす">▶<span> とばす</span></button></span>
   </div>
   <div class="roll" id="roll"><div class="rollin" id="rollin"><canvas id="fall"></canvas><div class="kb" id="kb"></div></div></div>
   <div class="legend"><span><i style="background:var(--R)"></i>みぎて</span>　<span><i style="background:var(--L)"></i>ひだりて</span>　まるい数字＝ゆび（1おやゆび 2ひとさしゆび 3なかゆび 4くすりゆび 5こゆび）</div>
@@ -114,11 +144,13 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;d
   <div class="cols">
     <div>
       <h2>写真で がくふ</h2>
-      <p class="hint" style="margin:0 0 10px">なんまいでも いっしょに えらべます。よんだ がくふは ほぞんされて、ほかの スマホでも つかえます。</p>
-      <label class="drop"><span id="dropTxt">ここを おして 写真を とる・えらぶ</span><div class="thumbs" id="thumbs"></div><input type="file" id="photo" accept="image/*" multiple></label>
-      <label class="tg"><input type="checkbox" id="join" checked>まとめて 1きょくに する（つづきの ページ）</label>
+      <p class="hint" style="margin:0 0 10px">1まいずつ とっても、なんまい えらんでも OK。ページを ぜんぶ ならべてから「よむ」を おすと、1きょくに まとめて ほぞんします。</p>
+      <label class="drop"><span id="dropTxt">＋ ページを ふやす（写真を とる・えらぶ）</span><input type="file" id="photo" accept="image/*" multiple></label>
+      <div class="tray" id="tray"></div>
+      <select id="dest" class="full" aria-label="よんだ がくふの いれさき"><option value="new">あたらしい きょくに する</option><option value="append">いま えらんでいる きょくの つづきに たす</option></select>
+      <label class="tg"><input type="checkbox" id="join" checked>ぜんぶの ページを 1きょくに つなげる</label>
       <input type="text" id="ttl" placeholder="きょくの なまえ（なくても OK）" aria-label="きょくの なまえ">
-      <div class="row" style="margin-top:10px"><button class="btn main" id="read" disabled>がくふを よむ</button></div>
+      <div class="row" style="margin-top:10px"><button class="btn main" id="read" disabled>がくふを よむ</button><button class="btn" id="clrTray">ページを ぜんぶ けす</button></div>
       <p class="msg" id="status" aria-live="polite"></p>
     </div>
     <div>
@@ -136,6 +168,8 @@ details{margin-top:24px}summary{cursor:pointer;font-weight:800;min-height:44px;d
     <label class="tg"><input type="checkbox" id="showF" checked>ゆびばんごうを ひょうじ</label>
     <label class="tg"><input type="checkbox" id="showN" checked>おちてくる 音に ドレミを かく</label>
     <div class="row" style="margin-top:8px"><button class="btn" id="calib">まわりの音を はかりなおす</button><button class="btn" id="delSong">いまの きょくを けす</button><button class="btn" id="sync">ほぞんした きょくを よみなおす</button></div>
+    <p class="hint">べつべつに ほぞんされた きょくを つなげる（いま えらんでいる きょくの うしろに たす）</p>
+    <div class="row"><select id="mergeWith" aria-label="うしろに つなげる きょく"></select><button class="btn" id="merge">つなげる</button></div>
     <p class="hint">写真よみとり係（GAS）の URL</p>
     <input type="url" id="gas" placeholder="https://script.google.com/macros/s/……/exec">
     <div class="row" style="margin-top:8px"><button class="btn" id="saveGas">URLを ほぞん</button></div>
@@ -431,7 +465,10 @@ function load(s){
 function fillSongs(sel){
   $('#song').innerHTML=SONGS.map((s,i)=>`<option value="s${i}">${esc(s.t)}</option>`).join('')+mine.map((s,i)=>`<option value="m${i}">しゃしん：${esc(s.t)}</option>`).join('');
   if(sel&&$(`#song option[value="${sel}"]`))$('#song').value=sel;
+  $('#mergeWith').innerHTML=mine.length?mine.map((s,i)=>`<option value="${i}">${esc(s.t)}</option>`).join(''):'<option value="">（写真の きょくが ありません）</option>';
 }
+/* 2つの きょくを つなげる（ひだりてと みぎての ながさを そろえる） */
+function joinParts(r1,l1,r2,l2){let R=r1||'',L=l1||'';const tr=total(R),tl=total(L);if(tl<tr)L+=(L?' ':'')+'R/'+(tr-tl);if(tr<tl)R+=(R?' ':'')+'R/'+(tl-tr);return{r:(R+' '+(r2||'')).trim(),l:(L+' '+(l2||'')).trim()}}
 function pick(v){if(v[0]==='s'){const s=SONGS[+v.slice(1)];load({t:s.t,r:s.s.replace(/\[[^\]]+\]/g,''),l:leftFromChords(s.s),builtin:true})}else{const s=mine[+v.slice(1)];if(s)load(s)}}
 $('#song').onchange=()=>{pick($('#song').value);sayStep(view()[idx])};
 $('#apply').onclick=()=>{load({t:song&&!song.builtin?song.t:'じぶんの きょく',r:$('#srcR').value,l:$('#srcL').value,id:song&&!song.builtin?song.id:undefined});scrollTo({top:0,behavior:'smooth'})};
@@ -442,6 +479,8 @@ $('#saveEdit').onclick=async()=>{
 };
 $('#mode').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;document.querySelectorAll('#mode button').forEach(x=>x.setAttribute('aria-pressed',x===b));$('#mhint').textContent=HINT[mode];win=null;if(demo)stopDemo();jump(0);sayStep(view()[idx])};
 $('#mic').onclick=startMic;
+document.querySelector('.qbar').onclick=e=>{const b=e.target.closest('.qb');if(b)$('#'+b.dataset.p).click()};
+new MutationObserver(()=>{const d=$('#demo').textContent==='とめる';$('#qDemo').innerHTML=d?'■<span> とめる</span>':'♪<span> お手本</span>'}).observe($('#demo'),{childList:true,characterData:true,subtree:true});
 $('#calib').onclick=()=>{if(listening)calibrate()};
 $('#showF').onchange=render;
 $('#bpm').oninput=()=>{$('#bpmv').textContent=$('#bpm').value};
@@ -460,7 +499,22 @@ $('#delSong').onclick=async()=>{
 $('#gas').value=gasUrl();
 $('#saveGas').onclick=()=>{store.set('rp-gas',$('#gas').value.trim());$('#status').textContent='URLを ほぞんしました';syncSongs()};
 let files=[];
-$('#photo').onchange=e=>{files=[...e.target.files];$('#thumbs').innerHTML='';files.forEach(f=>{const im=document.createElement('img');im.src=URL.createObjectURL(f);im.alt='';$('#thumbs').appendChild(im)});$('#dropTxt').textContent=files.length?`${files.length}まい えらびました（おすと えらびなおし）`:'ここを おして 写真を とる・えらぶ';$('#read').disabled=!files.length;$('#status').textContent=''};
+function renderTray(){
+  const t=$('#tray');t.innerHTML='';
+  files.forEach((f,i)=>{const d=document.createElement('div');d.className='pg';const im=document.createElement('img');im.src=f.url;im.alt=`${i+1}ページめ`;const b=document.createElement('b');b.textContent=i+1;const x=document.createElement('button');x.textContent='×';x.setAttribute('aria-label',`${i+1}ページめを けす`);x.onclick=()=>{files.splice(i,1);renderTray()};d.append(im,b,x);t.appendChild(d)});
+  $('#dropTxt').textContent=files.length?`＋ ページを ふやす（いま ${files.length}ページ）`:'＋ ページを ふやす（写真を とる・えらぶ）';
+  $('#read').disabled=!files.length;$('#read').textContent=files.length>1?`${files.length}ページを よんで 1きょくに する`:'がくふを よむ';
+}
+$('#photo').onchange=e=>{for(const f of e.target.files)files.push({file:f,url:URL.createObjectURL(f)});e.target.value='';renderTray();$('#status').textContent=''};
+$('#clrTray').onclick=()=>{files=[];renderTray()};
+$('#merge').onclick=async()=>{
+  const v=$('#song').value;if(v[0]!=='m'){$('#err').textContent='さきに 写真の きょくを えらんでね';return}
+  const a=mine[+v.slice(1)],bi=+$('#mergeWith').value,b=mine[bi];if(!a||!b||a===b){$('#err').textContent='ちがう きょくを えらんでね';return}
+  if(!confirm(`「${a.t}」の うしろに「${b.t}」を つなげます。「${b.t}」は けしますか？\n（OK＝けす／キャンセル＝のこす）`)){var keep=true}
+  const j=joinParts(a.r,a.l,b.r,b.l);a.r=j.r;a.l=j.l;await saveSong(a);
+  if(!keep){if(gasOk()&&b.id&&!String(b.id).startsWith('local-')){try{await gas({action:'delete',id:b.id})}catch(e){}}mine.splice(bi,1)}
+  store.set('rp-my',mine);const ni=mine.indexOf(a);fillSongs('m'+ni);load(a);$('#err').textContent='つなげて ほぞんしました';
+};
 async function shrink(f){const bm=await createImageBitmap(f);const sc=Math.min(1,1800/Math.max(bm.width,bm.height));const c=document.createElement('canvas');c.width=Math.round(bm.width*sc);c.height=Math.round(bm.height*sc);c.getContext('2d').drawImage(bm,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.85).split(',')[1]}
 const toTok=arr=>(arr||[]).map(n=>{const p=String(n.p||'R').replace(/\s/g,'');const f=n.f?String(n.f).replace(/\s/g,''):'';const b=+n.b>0?+n.b:1;return p+(f&&p!=='R'&&/^[1-5](\+[1-5])*$/.test(f)?'@'+f:'')+(b!==1?'/'+b:'')}).join(' ');
 function total(s){let t=0;for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){const r=/\/([\d.]+)$/.exec(tk);t+=r?+r[1]:1}return t}
@@ -471,7 +525,7 @@ $('#read').onclick=async()=>{
   for(let i=0;i<files.length;i++){
     st.textContent=`${i+1}/${files.length}まいめを よんでいます…（1まい 20〜40びょう）`;
     try{
-      const image=await shrink(files[i]);const j=await gas({action:'read',image,mime:'image/jpeg'});
+      const image=await shrink(files[i].file);const j=await gas({action:'read',image,mime:'image/jpeg'});
       if(j.error){fails++;st.textContent=`${i+1}まいめ：${j.error}`;await new Promise(r=>setTimeout(r,1200));continue}
       const r=toTok(j.right),l=toTok(j.left);if(!buildSteps(r,l).steps.length){fails++;continue}
       title=title||String(j.title||'');
@@ -482,9 +536,18 @@ $('#read').onclick=async()=>{
   if(join&&R)made.push({t:name||title||'しゃしんの きょく',r:R,l:L});
   if(!made.length){st.textContent='よみとれませんでした。もっと ちかくで、あかるい ところで とってみてね';$('#read').disabled=false;return}
   st.textContent='ほぞんしています…';let saved=0;
-  for(const s of made){s.t=s.t.slice(0,40);if(await saveSong(s))saved++;mine.push(s)}
-  store.set('rp-my',mine);fillSongs('m'+(mine.length-made.length));load(made[0]);
-  st.textContent=`${made.length}きょく よみとりました${fails?`（${fails}まいは よめませんでした）`:''}。${saved===made.length?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}まちがいは 右の 入力で なおせます。`;
+  const cur=$('#song').value[0]==='m'?mine[+$('#song').value.slice(1)]:null;
+  if($('#dest').value==='append'&&cur){
+    /* いまの きょくの つづきに たす */
+    let R2='',L2='';for(const s of made){const j=joinParts(R2,L2,s.r,s.l);R2=j.r;L2=j.l}
+    const j=joinParts(cur.r,cur.l,R2,L2);cur.r=j.r;cur.l=j.l;if(await saveSong(cur))saved=made.length;
+    store.set('rp-my',mine);fillSongs('m'+mine.indexOf(cur));load(cur);made=[cur];
+  }else{
+    for(const s of made){s.t=s.t.slice(0,40);if(await saveSong(s))saved++;mine.push(s)}
+    store.set('rp-my',mine);fillSongs('m'+(mine.length-made.length));load(made[0]);
+  }
+  files=[];renderTray();
+  st.textContent=`${$('#dest').value==='append'&&cur?'つづきを たしました':made.length+'きょく よみとりました'}${fails?`（${fails}まいは よめませんでした）`:''}。${saved===made.length?'ほぞん しました。':'この スマホにだけ ほぞんしました。'}まちがいは 右の 入力で なおせます。`;
   $('#read').disabled=false;scrollTo({top:0,behavior:'smooth'});sayStep(view()[idx]);
 };
 
