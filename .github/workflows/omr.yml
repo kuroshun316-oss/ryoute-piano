@@ -24,9 +24,9 @@ jobs:
         run: |
           mkdir -p ~/aud
           [ -f ~/aud/a.deb ] || curl -sSL -o ~/aud/a.deb https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-ubuntu24.04-x86_64.deb
-          sudo apt-get update -qq >/dev/null
-          sudo apt-get install -y -qq ~/aud/a.deb xvfb >/dev/null
-          AUD=$(dpkg-deb -c ~/aud/a.deb | awk '{print $6}' | grep -E '/bin/Audiveris$' | head -1 | sed 's#^\.##')
+          rm -rf ~/audx && dpkg-deb -x ~/aud/a.deb ~/audx
+          which xvfb-run || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb)
+          AUD=$(find ~/audx -path '*/bin/Audiveris' -type f | head -1)
           echo "AUD=$AUD" >> "$GITHUB_ENV"
           echo "Audiveris: $AUD"
       - name: よみとる
