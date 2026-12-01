@@ -83,12 +83,12 @@ select.full{width:100%;margin-top:8px}
 @media(max-width:700px){.cols{grid-template-columns:1fr}.judge{font-size:22px;min-width:56px}.qb span{display:none}}
 /* スマホを よこに した とき：けんばんと おちてくる 音を 画面いっぱいに */
 .score{position:relative;margin-top:8px;background:#fffdf7;color:#231a33;border-radius:14px;padding:2px 4px;overflow:hidden}
-.score svg{display:block;max-width:100%}
+.score svg{display:block;max-width:100%;height:auto}
 .score .cur,.score .cur *{fill:#ff4f79;stroke:#ff4f79}
 .scnum{position:absolute;right:10px;top:2px;font-size:12px;color:#5b4a6e}
 @media (orientation:landscape) and (max-height:560px){
   .score{margin-top:4px;padding:0 4px;border-radius:10px}
-  .score svg{height:20vh;height:20dvh;width:auto;margin:0 auto}
+  .score svg{height:24vh;height:24dvh;width:auto;margin:0 auto}
   .scnum{font-size:11px;top:0}
   .band:first-of-type{padding:4px max(env(safe-area-inset-left),10px) 4px max(env(safe-area-inset-right),10px)}
   h1{display:none}
@@ -108,7 +108,7 @@ select.full{width:100%;margin-top:8px}
   .wk{font-size:12px}
   .legend{display:none}
   /* がくふを だして いる ときは、おちてくる 音と けんばんを すこし ちいさく */
-  .score:not([hidden])+.roll #fall{height:calc(100vh - 36px - 42px - 28vh - 26px - 20vh);height:calc(100dvh - 36px - 42px - 28dvh - 26px - 20dvh);min-height:70px}
+  .score:not([hidden])+.roll #fall{height:calc(100vh - 36px - 42px - 28vh - 26px - 24vh);height:calc(100dvh - 36px - 42px - 28dvh - 26px - 24dvh);min-height:70px}
   .score:not([hidden])+.roll .kb{height:28vh;height:28dvh}
 }
 </style>
@@ -527,7 +527,9 @@ async function scoreShow(t){
     const head=`X:1\nL:1/48\nM:none\nK:${sc.key[0]}\n%%staves {R L}\nV:R clef=treble\nV:L clef=bass\n`;
     let abc=head+'[V:R] ';const mR={};const rv=voiceAbc(evR,bars,w0,w1,sc.key,mR);for(const k in mR)map[k]=(map[k]||[]).concat(mR[k].map(x=>'R'+x));
     abc+=rv+'\n[V:L] ';const mL={};abc+=voiceAbc(evL,bars,w0,w1,sc.key,mL)+'\n';for(const k in mL)map[k]=(map[k]||[]).concat(mL[k].map(x=>'L'+x));
-    try{sc.tune=ABCJS.renderAbc(box,abc,{add_classes:true,staffwidth:Math.max(240,box.clientWidth-30),paddingtop:0,paddingbottom:0,paddingleft:4,paddingright:4})[0]}catch(e){box.hidden=true;return}
+    try{sc.tune=ABCJS.renderAbc(box,abc,{add_classes:true,staffwidth:Math.max(240,Math.round((box.clientWidth-30)*(land?1.6:1))),paddingtop:0,paddingbottom:0,paddingleft:4,paddingright:4})[0]}catch(e){box.hidden=true;return}
+    /* 画面に あわせて のびちぢみ できるように する */
+    box.style.height='';const svg=box.querySelector('svg');if(svg){svg.setAttribute('viewBox',`0 0 ${svg.getAttribute('width')} ${svg.getAttribute('height')}`);svg.setAttribute('preserveAspectRatio','xMidYMid meet')}
     sc.map=map;sc.els={};
     const cn={R:0,L:0};sc.tune.lines.forEach(l=>(l.staff||[]).forEach((st,si)=>{const h=si?'L':'R';(st.voices[0]||[]).forEach(e=>{if(e.el_type==='note')sc.els[h+(cn[h]++)]=(e.abselem&&e.abselem.elemset)||[]})}));
     const lb=document.createElement('div');lb.className='scnum';lb.textContent=`${w0+1}〜${w1}しょうせつめ`;box.appendChild(lb);
