@@ -1,0 +1,36 @@
+name: omr
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: 'よみとり ID'
+        required: true
+permissions:
+  contents: read
+jobs:
+  omr:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - name: Audiveris を じゅんび
+        uses: actions/cache@v4
+        with:
+          path: ~/aud
+          key: audiveris-5.11.0-ubuntu24.04
+      - name: Audiveris を いれる
+        run: |
+          mkdir -p ~/aud
+          [ -f ~/aud/a.deb ] || curl -sSL -o ~/aud/a.deb https://github.com/Audiveris/audiveris/releases/download/5.11.0/Audiveris-5.11.0-ubuntu24.04-x86_64.deb
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq ~/aud/a.deb xvfb >/dev/null
+          AUD=$(dpkg-deb -c ~/aud/a.deb | awk '{print $6}' | grep -E '/bin/Audiveris$' | head -1 | sed 's#^\.##')
+          echo "AUD=$AUD" >> "$GITHUB_ENV"
+          echo "Audiveris: $AUD"
+      - name: よみとる
+        env:
+          ID: ${{ inputs.id }}
+          GAS: https://script.google.com/macros/s/AKfycbyDIg-Hp1EQomO60wtjYaZjhbYDDHyOtiKpQ9qjvfQg5Pp7I5y1JWmqwSFTzFXUTNw/exec
+        run: python3 .github/omr.py
