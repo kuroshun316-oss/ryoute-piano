@@ -347,17 +347,18 @@ let piano=null,pianoReady=false,synthCtx=null;
 function loadPiano(){
   if(piano||!window.Tone)return;
   const urls={A0:'A0.mp3',C8:'C8.mp3'};for(let o=1;o<=7;o++){urls['C'+o]='C'+o+'.mp3';urls['D#'+o]='Ds'+o+'.mp3';urls['F#'+o]='Fs'+o+'.mp3';urls['A'+o]='A'+o+'.mp3'}
-  try{piano=new Tone.Sampler({urls,release:1.2,baseUrl:'https://tonejs.github.io/audio/salamander/',onload:()=>{pianoReady=true;if(!listening&&!demo)setStatus()}}).toDestination();piano.volume.value=-4}catch(e){piano=null}
+  try{piano=new Tone.Sampler({urls,release:1.2,baseUrl:'https://tonejs.github.io/audio/salamander/',onload:()=>{pianoReady=true;if(!listening&&!demo)setStatus()}});const lim=new Tone.Limiter(-2).toDestination(),comp=new Tone.Compressor({threshold:-20,ratio:3,attack:.004,release:.25}).connect(lim);piano.connect(comp);piano.volume.value=-9}catch(e){piano=null}
 }
 async function audioOn(){if(window.Tone){try{await Tone.start()}catch(e){}loadPiano()}else{synthCtx=synthCtx||new (window.AudioContext||window.webkitAudioContext)();synthCtx.resume()}}
 const audioNow=()=>window.Tone?Tone.now():(synthCtx?synthCtx.currentTime:performance.now()/1000);
 /* よみこみ前や ネットが ないとき用の ピアノっぽい音 */
 function synthNote(m,when,dur,vel){
-  const ac=window.Tone?Tone.getContext().rawContext:synthCtx;if(!ac)return;const t=when,f=hz(m),g=ac.createGain(),lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(Math.min(12000,f*10),t);lp.frequency.exponentialRampToValueAtTime(Math.max(400,f*2),t+dur+.5);lp.connect(g);g.connect(ac.destination);
+  const ac=window.Tone?Tone.getContext().rawContext:synthCtx;if(!ac)return;const t=when,f=hz(m),g=ac.createGain(),lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(Math.min(12000,f*10),t);lp.frequency.exponentialRampToValueAtTime(Math.max(400,f*2),t+dur+.5);lp.connect(g);if(!ac._rpOut){const c=ac.createDynamicsCompressor();c.threshold.value=-18;c.ratio.value=4;const o=ac.createGain();o.gain.value=.7;c.connect(o);o.connect(ac.destination);ac._rpOut=c}g.connect(ac._rpOut);
   [[1,1],[2,.45],[3,.22],[4,.12],[5,.06]].forEach(([k,a])=>{const o=ac.createOscillator(),og=ac.createGain();o.frequency.value=f*k*(1+.0004*k*k);og.gain.value=a;o.connect(og);og.connect(lp);o.start(t);o.stop(t+dur+1.2)});
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.28*vel,t+.004);g.gain.setTargetAtTime(.12*vel,t+.004,.25);g.gain.setTargetAtTime(0,t+dur,.18)
 }
 function play(ms,when,dur,vel){
+  if(ms.length>1)vel=Math.min(1,vel*1.25/Math.sqrt(ms.length));
   if(piano&&pianoReady){piano.triggerAttackRelease(ms.map(m=>Tone.Frequency(m,'midi').toNote()),dur,when,vel)}
   else ms.forEach(m=>synthNote(m,when,dur,vel));
 }
@@ -372,9 +373,11 @@ $('#demo').onclick=async()=>{
   if(window.Tone&&piano&&!pianoReady){$('#jTxt').textContent='ピアノの 音を よみこんでいます…';for(let i=0;i<40&&!pianoReady;i++)await new Promise(r=>setTimeout(r,150))}
   paused=true;win=null;try{speechSynthesis.cancel()}catch(e){}
   const v=view(),s0=v[idx];if(!s0)return;const t0=s0.t,sp=spb(),start=audioNow()+.35;
-  for(const [h,ev] of [['R',evR],['L',evL]]){
-    for(const e of ev){if(e.t+0.001<t0)continue;play(e.ms,start+(e.t-t0)*sp,e.b*sp*.98,h==='R'?.8:.55)}}
-  demo={t0,start,spb:sp};document.querySelectorAll('.fg').forEach(e=>e.remove());document.querySelectorAll('.on').forEach(e=>e.classList.remove('on','R','L'));
+  const all=[];for(const [h,ev] of [['R',evR],['L',evL]])for(const e of ev){if(e.t+0.001>=t0)all.push({e,h})}
+  all.sort((a,b)=>a.e.t-b.e.t);let k=0;
+  demo={t0,start,spb:sp};const me=demo;
+  /* すこしずつ 予約して ならす（いっぺんに 予約すると 音が われるため） */
+  const tick=()=>{if(demo!==me)return;const hz2=audioNow()+1.2;while(k<all.length){const {e,h}=all[k];const at=start+(e.t-t0)*sp;if(at>hz2)break;play(e.ms,Math.max(at,audioNow()+.01),e.b*sp*.98,h==='R'?.8:.55);k++}if(k<all.length)setTimeout(tick,250)};tick();document.querySelectorAll('.fg').forEach(e=>e.remove());document.querySelectorAll('.on').forEach(e=>e.classList.remove('on','R','L'));
   $('#demo').textContent='とめる';setStatus();
   const last=Math.max(...[...evR,...evL].map(e=>e.t+e.b));stopDemo.t=setTimeout(()=>{if(demo){demo=null;paused=false;$('#demo').textContent='お手本を きく';jump(0)}},((last-t0)*sp+1.5)*1000);
 };
