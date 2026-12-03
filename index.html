@@ -898,6 +898,31 @@ function finishMeasures(ms){
   for(const h of['right','left']){let last=null;for(const m of ex)m[h]=m[h].filter(x=>{if(x.p==='H'){if(last){last.b=q(last.b+x.b);return false}x.p='R';return true}last=x.p==='R'?null:x;return true})}
   return{r:bt+toTok(ex.flatMap(m=>m.right)),l:toTok(ex.flatMap(m=>m.left))};
 }
+/* ---- 3つの よみとり（Audiveris・homr・AI）を 小節ごとに くらべて、いちばん もっともらしい ものを えらぶ ---- */
+function measSig(m){const sig=new Set();for(const h of['right','left']){let t=0;for(const x of (m[h]||[])){const p=String(x.p||'R');if(p!=='R'&&p!=='H')for(const n of p.split('+')){const v=pitch(n);if(v!=null)sig.add(h[0]+Math.round(t*100)+':'+v)}t+=+x.b>0?+x.b:1}}return sig}
+function measBeats(m){return Math.round((m.right||[]).reduce((a,x)=>a+(+x.b>0?+x.b:1),0)*100)/100}
+function hasNotes(m){return['right','left'].some(h=>(m[h]||[]).some(x=>{const p=String(x.p||'R');return p!=='R'&&p!=='H'}))}
+function voteMeasures(cands){
+  cands=cands.filter(c=>c&&Array.isArray(c.ms)&&c.ms.length);if(!cands.length)return null;
+  const lens={};for(const c of cands)for(const m of c.ms){const b=measBeats(m);if(b>0)lens[b]=(lens[b]||0)+1}
+  const meter=+Object.keys(lens).sort((a,b)=>lens[b]-lens[a])[0]||4;
+  const valid=m=>hasNotes(m)&&Math.abs(measBeats(m)-meter)<.05;
+  const counts=cands.map(c=>c.ms.length).sort((a,b)=>a-b),med=counts[Math.floor((counts.length-1)/2)];
+  const score=c=>c.ms.filter(valid).length/c.ms.length-Math.abs(c.ms.length-med)/Math.max(1,med)*2;
+  const base=[...cands].sort((a,b)=>score(b)-score(a))[0];
+  const peers=cands.filter(c=>c!==base&&c.ms.length===base.ms.length);
+  const out=base.ms.map(m=>m);let changed=0;
+  if(peers.length){
+    for(let i=0;i<out.length;i++){
+      const opts=[base,...peers].map(c=>({c,m:c.ms[i],s:measSig(c.ms[i]),v:valid(c.ms[i])}));
+      const jac=(x,y)=>{if(!x.size&&!y.size)return 1;let n=0;for(const k of x)if(y.has(k))n++;return n/(x.size+y.size-n)};
+      for(const o of opts)o.agree=opts.reduce((a,p)=>p===o?a:a+jac(o.s,p.s),0)+(o.v?.5:0)+(o.c===base?.01:0);
+      const best=opts.sort((a,b)=>b.agree-a.agree)[0];
+      if(best.c!==base){out[i]={...best.m,rs:base.ms[i].rs,re:base.ms[i].re,e:base.ms[i].e};changed++}
+    }
+  }
+  return{ms:out,base:base.name,used:[base,...peers].map(c=>c.name),changed,meter};
+}
 function musicXmlToSong(text){const x=musicXmlMeasures(text);const t=finishMeasures(x.ms);return{r:t.r,l:t.l,t:x.t,n:x.n}}
 /* Audiveris が からっぽに した 小節を、AI の よみとりで おぎなう（小節の かずが おなじ ときだけ） */
 function fillMeasures(a,g){
@@ -932,9 +957,12 @@ async function omrWait(id,prog){
     await sleep(8000);prog(Math.round((Date.now()-t0)/1000));
     let j;try{j=await gas({action:'omr_result',id})}catch(e){continue}
     if(j.pending)continue;
-    if(j.error||!j.mxl)return{error:j.error||'よめませんでした'};
-    try{const buf=Uint8Array.from(atob(j.mxl),c=>c.charCodeAt(0)).buffer;const x=musicXmlMeasures(await unzipMxl(buf));const t=finishMeasures(x.ms);
-      if(!buildSteps(t.r,t.l).steps.length)return{error:'音が 見つかりませんでした'};return x}catch(e){return{error:'けっかを ひらけませんでした'}}
+    const ok=x=>{const t=finishMeasures(x.ms);return buildSteps(t.r,t.l).steps.length?x:null};
+    let a=null,h=null;
+    if(j.mxl){try{a=ok(musicXmlMeasures(await unzipMxl(Uint8Array.from(atob(j.mxl),c=>c.charCodeAt(0)).buffer)))}catch(e){}}
+    if(j.homr){try{const gz=new Blob([Uint8Array.from(atob(j.homr),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));h=ok(musicXmlMeasures(await new Response(gz).text()))}catch(e){}}
+    if(!a&&!h)return{error:j.error||'よめませんでした'};
+    return a?{...a,h,aerr:''}:{...h,h:null,fromHomr:true,aerr:j.error||''};
   }
   return{error:'じかんぎれ'};
 }
@@ -967,7 +995,7 @@ $('#read').onclick=async()=>{
   /* Audiveris に ぜんぶの ページを さきに おくる（GitHub で どうじに よむ） */
   const omrIds=[];let omrNote='';
   if($('#omr').checked){for(let i=0;i<files.length;i++){st.textContent=`Audiveris に おくっています…（${i+1}/${files.length}）`;
-    try{const j=await gas({action:'omr_start',image:await omrImage(files[i].file),mime:'image/jpeg'});omrIds[i]=j.error?null:j.id;if(j.error)omrNote=omrNote||j.error}catch(e){omrIds[i]=null;omrNote=omrNote||'Audiveris に おくれませんでした'}}}
+    try{const j=await gas({action:'omr_start',image:await omrImage(files[i].file),mime:'image/jpeg',src:files[i].file._pdf?'pdf':'photo'});omrIds[i]=j.error?null:j.id;if(j.error)omrNote=omrNote||j.error}catch(e){omrIds[i]=null;omrNote=omrNote||'Audiveris に おくれませんでした'}}}
   for(let i=0;i<files.length;i++){
     st.textContent=`${i+1}/${files.length}まいめを よんでいます…（1まい 1〜3ぷん）`;
     try{
@@ -985,10 +1013,14 @@ $('#read').onclick=async()=>{
         if(isPdf&&!sg.error&&!empty){clearInterval(tick);j={_ms:sg.ms,omr:true,measures:sg.n,filled:0}}
         else if(sg.error){gemP=gemP||startAI();why.push(`${i+1}まいめ：Audiveris ${sg.error} → AI で よみました`);const g=await gemP;clearInterval(tick);if(g&&!g.error)j=g}
         else{gemP=gemP||startAI();const g=await gemP;clearInterval(tick);
-          /* 小節の かずが AI と 大きく ちがう ときは、Audiveris が 写真を うまく よめなかったので AI を つかう */
-          const gn=g&&!g.error&&g._ms?g._ms.length:0;
-          if(gn&&Math.abs(sg.n-gn)>Math.max(1,gn*.15)){why.push(`${i+1}まいめ：Audiveris の よみとりが あやしいので AI の けっかを つかいました`);j=g}
-          else{const filled=g&&g._ms?fillMeasures(sg.ms,g._ms):-1;j={_ms:sg.ms,omr:true,measures:sg.n,filled}}}}
+          /* Audiveris・homr・AI を 小節ごとに くらべて 多数決 */
+          const cands=[{name:sg.fromHomr?'homr':'Audiveris',ms:sg.ms},sg.h?{name:'homr',ms:sg.h.ms}:null,g&&!g.error&&g._ms?{name:'AI',ms:g._ms}:null].filter(Boolean);
+          const v=voteMeasures(cands);
+          if(v){const filled=v.used.length>1?0:(g&&g._ms&&v.base!=='AI'?fillMeasures(v.ms,g._ms):-1);
+            j={_ms:v.ms,omr:true,measures:v.ms.length,filled,vote:v};
+            if(v.used.length>1)why.push(`${i+1}まいめ：${v.used.join('・')} で 多数決（${v.changed}しょうせつを なおしました）`);
+            else if(cands.length>1)why.push(`${i+1}まいめ：${v.base} の けっかを つかいました（ほかと 小節の かずが ちがったため）`)}
+          else if(g&&!g.error)j=g}}
       if(!j)j=await readPage(files[i].file,(a,b)=>st.textContent=`${i+1}/${files.length}まいめ：${a}/${b}だんめを 大きくして よんでいます…`);
       if(j.error){fails++;why.push(`${i+1}まいめ：${j.error}`);st.textContent=`${i+1}まいめ：${j.error}`;await new Promise(r=>setTimeout(r,1200));continue}
       const mt=j._ms?finishMeasures(j._ms):null;const r=mt?mt.r:toTok(j.right),l=mt?mt.l:toTok(j.left);if(!buildSteps(r,l).steps.length){fails++;why.push(`${i+1}まいめ：音が 見つからない（がくふでは ない ページかも）`);continue}
@@ -1006,7 +1038,7 @@ $('#read').onclick=async()=>{
   if(allMs){const t=finishMeasures(allMs);if(buildSteps(t.r,t.l).steps.length){R=t.r;L=t.l}else allMs=null}
   for(const p of pages){
     if(!join&&p.ms){const t=finishMeasures(p.ms);if(buildSteps(t.r,t.l).steps.length){p.r=t.r;p.l=t.l}}
-    pageInfo.push(`${p.i+1}まいめ${p.pg!==null?`（${p.pg}ページ）`:''}：${p.j.omr?`Audiveris・${p.j.measures}しょうせつ${p.j.filled>0?`（${p.j.filled}しょうせつを AI で おぎなった）`:''}`:`${p.j.systems||'?'}だん・${p.j.measures||'?'}しょうせつ`}`);
+    pageInfo.push(`${p.i+1}まいめ${p.pg!==null?`（${p.pg}ページ）`:''}：${p.j.omr?`${p.j.vote?p.j.vote.used.join('＋'):'Audiveris'}・${p.j.measures}しょうせつ${p.j.filled>0?`（${p.j.filled}しょうせつを AI で おぎなった）`:''}`:`${p.j.systems||'?'}だん・${p.j.measures||'?'}しょうせつ`}`);
     if(join&&!allMs){const jj=joinParts(R,L,p.r,p.l);R=jj.r;L=jj.l}
     else if(!join)made.push({t:(name||(/しゃしん/.test(p.j.title||'')?'':p.j.title)||(title&&!/しゃしん/.test(title)?title:'')||autoName())+(files.length>1?` ${p.i+1}`:''),r:p.r,l:p.l});
   }
