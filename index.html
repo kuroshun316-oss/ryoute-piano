@@ -580,9 +580,27 @@ async function saveSong(s){
   if(!s.id)s.id='local-'+Date.now();return false;
 }
 
+/* りょうてとも 音が ない ところ（ページの つなぎめ・よみとりの からっぽ小節）を つめて、ちんもくを なくす */
+function squeezeSilence(rs,ls){
+  const q=x=>Math.round(x*1000)/1000;
+  const toks=s=>{const out=[];let t=0;for(const tk of (s||'').trim().split(/\s+/).filter(Boolean)){if(tk[0]==='#'){out.push({tk,meta:1,t});continue}const r=/\/([\d.]+)$/.exec(tk),b=r?+r[1]:1;const rest=/^(?:\[[^\]]+\])?R(?:\/|$)/.test(tk);out.push({tk,t,b,rest});t+=b}return{out,end:t}};
+  const A=toks(rs),B=toks(ls),T=Math.max(A.end,B.end);if(!(T>0))return{r:rs,l:ls,cut:0};
+  const snd=[...A.out,...B.out].filter(x=>!x.meta&&!x.rest).map(x=>[x.t,x.t+x.b]).sort((a,b)=>a[0]-b[0]);if(!snd.length)return{r:rs,l:ls,cut:0};
+  const sil=[];let e=0;for(const[a,b]of snd){if(a>e+1e-6)sil.push([e,a]);e=Math.max(e,b)}if(T>e+1e-6)sil.push([e,T]);
+  const bm=A.out.find(x=>x.meta&&x.tk.startsWith('#b:'));const cut=[];let bars=null;
+  if(bm){bars=[];let x=bm.t;for(const part of bm.tk.slice(3).split(',')){const[len,cnt]=part.split('x');for(let k=0;k<(+cnt||1);k++){bars.push([x,x+(+len||4)]);x+=+len||4}}
+    for(const[a,b]of bars)if(sil.some(([s0,s1])=>s0<=a+1e-6&&s1>=b-1e-6))cut.push([a,b])}
+  else for(const[a,b]of sil){const L=b-a;if(a<1e-6||b>T-1e-6)cut.push([a,b]);else if(L>=4)cut.push([a+1,b])}
+  if(!cut.length)return{r:rs,l:ls,cut:0};
+  const lost=(a,b)=>cut.reduce((s,[c0,c1])=>s+Math.max(0,Math.min(b,c1)-Math.max(a,c0)),0);
+  const re=o=>o.out.map(x=>{if(x.meta)return x.tk.startsWith('#b:')?null:x.tk;const nb=q(x.b-lost(x.t,x.t+x.b));if(nb<=1e-6)return'';if(nb===q(x.b))return x.tk;return x.tk.replace(/\/[\d.]+$/,'')+(nb===1?'':'/'+nb)}).filter(x=>x!==''&&x!==null).join(' ');
+  let bt='';if(bars){const left=bars.filter(([a,b])=>!cut.some(([c0,c1])=>c0===a&&c1===b)).map(([a,b])=>q(b-a)),rl=[];for(const x of left){const l=rl[rl.length-1];if(l&&l[0]===x)l[1]++;else rl.push([x,1])}if(rl.length)bt='#b:'+rl.map(([x,c])=>c>1?x+'x'+c:''+x).join(',')+' '}
+  return{r:(bt+re(A)).trim(),l:re(B),cut:q(cut.reduce((s,[a,b])=>s+b-a,0))};
+}
 /* ---- きょくを よみこむ ---- */
 function load(s){
   scoreReset();
+  {const z=squeezeSilence(s.r,s.l);if(z.cut){s.r=z.r;s.l=z.l}}
   if(demo){demo=null;$('#demo').textContent='お手本を きく';try{piano&&piano.releaseAll()}catch(e){}}
   const b=buildSteps(s.r,s.l);song=s;steps=b.steps;evR=b.R;evL=b.L;idx=0;win=null;anim=null;
   layout();pos=view()[0]?view()[0].t:0;
