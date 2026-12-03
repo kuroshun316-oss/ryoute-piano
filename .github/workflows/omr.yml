@@ -10,11 +10,16 @@ permissions:
 jobs:
   omr:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      ID: ${{ inputs.id }}
+      GAS: https://script.google.com/macros/s/AKfycbyDIg-Hp1EQomO60wtjYaZjhbYDDHyOtiKpQ9qjvfQg5Pp7I5y1JWmqwSFTzFXUTNw/exec
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github
+      - name: 画像を うけとる
+        run: python3 .github/fetch.py
       - name: Audiveris を じゅんび
         uses: actions/cache@v4
         with:
@@ -28,9 +33,23 @@ jobs:
           which xvfb-run || (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb)
           AUD=$(find ~/audx -path '*/bin/Audiveris' -type f | head -1)
           echo "AUD=$AUD" >> "$GITHUB_ENV"
-          echo "Audiveris: $AUD"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: 写真用の じゅんび（homr・OpenCV）を とりだす
+        if: env.SRC == 'photo'
+        uses: actions/cache@v4
+        with:
+          path: ~/hv
+          key: homr-venv-v1-${{ runner.os }}
+      - name: 写真用の じゅんび（homr・OpenCV）を いれる
+        if: env.SRC == 'photo'
+        run: |
+          if [ ! -x ~/hv/bin/homr ]; then
+            python -m venv ~/hv
+            ~/hv/bin/pip install -q --upgrade pip
+            ~/hv/bin/pip install -q 'homr[cpu]' opencv-python-headless numpy
+          fi
+          echo "$HOME/hv/bin" >> "$GITHUB_PATH"
       - name: よみとる
-        env:
-          ID: ${{ inputs.id }}
-          GAS: https://script.google.com/macros/s/AKfycbyDIg-Hp1EQomO60wtjYaZjhbYDDHyOtiKpQ9qjvfQg5Pp7I5y1JWmqwSFTzFXUTNw/exec
         run: python3 .github/omr.py
