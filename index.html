@@ -907,8 +907,8 @@ function voteMeasures(cands){
   const lens={};for(const c of cands)for(const m of c.ms){const b=measBeats(m);if(b>0)lens[b]=(lens[b]||0)+1}
   const meter=+Object.keys(lens).sort((a,b)=>lens[b]-lens[a])[0]||4;
   const valid=m=>hasNotes(m)&&Math.abs(measBeats(m)-meter)<.05;
-  const counts=cands.map(c=>c.ms.length).sort((a,b)=>a-b),med=counts[Math.floor((counts.length-1)/2)];
-  const score=c=>c.ms.filter(valid).length/c.ms.length-Math.abs(c.ms.length-med)/Math.max(1,med)*2;
+  /* よめた 小節（拍が あっていて 音が ある）が いちばん 多い ものを 土台に する。とちゅうで 切れた よみとりは 負ける */
+  const score=c=>c.ms.filter(valid).length+.3*c.ms.filter(hasNotes).length-.5*c.ms.filter(m=>!hasNotes(m)).length;
   const base=[...cands].sort((a,b)=>score(b)-score(a))[0];
   const peers=cands.filter(c=>c!==base&&c.ms.length===base.ms.length);
   const out=base.ms.map(m=>m);let changed=0;
